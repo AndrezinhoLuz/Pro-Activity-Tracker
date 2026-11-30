@@ -284,4 +284,4 @@ body[data-theme=light] .boss-tier-roster-heading h2,body[data-theme=light] .boss
 body[data-theme=light] .boss-tier-roster-heading p,body[data-theme=light] .boss-tier-roster-card li{color:#526174}
 body[data-theme=light] .boss-tier-roster-card{background:#fff;border-color:#d6dfe8}
 body[data-theme=light] .boss-tier-roster-card li{border-color:#d6dfe8}
-@media(max-width:980px){.boss-tier-roster-grid{grid-template-columns:1fr}}
+@media(max-width:980px){.boss-tier-roster-grid{grid-template-columns:1fr}}.availability-indicator{display:flex;align-items:center;gap:10px;margin:-8px 0 16px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--accent) 32%,#263744);border-radius:8px;background:color-mix(in srgb,var(--accent) 7%,#111923);color:var(--accent);font-size:10px}.availability-indicator strong{flex:none;font-size:9px;letter-spacing:.5px}.availability-indicator span{min-width:0;color:#aab8c8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.status-dot.limited{background:#78879a;box-shadow:none}.pill.limited{color:#c1a56f;background:#332b1f}

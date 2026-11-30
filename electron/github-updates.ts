@@ -7,10 +7,12 @@ ipcMain.handle('update:check-github',async()=>{
   return true;
 });
 
+let automaticUpdateTimer:NodeJS.Timeout|undefined;
+app.on('before-quit',()=>{if(automaticUpdateTimer)clearTimeout(automaticUpdateTimer)});
 app.whenReady().then(()=>{
   if(!app.isPackaged)return;
 
-  setTimeout(()=>{
+  automaticUpdateTimer=setTimeout(()=>{
     autoUpdater.autoDownload=true;
     autoUpdater.autoInstallOnAppQuit=true;
     void autoUpdater.checkForUpdates().catch(error=>{
@@ -18,3 +20,4 @@ app.whenReady().then(()=>{
     });
   },3000);
 });
+

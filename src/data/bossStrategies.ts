@@ -31,14 +31,14 @@ export const defaultBannetBossStrategy={
 };
 
 export const bossStrategies:Record<string,BossStrategy>={
-  ashwestbrook:{label:'DEFAULT',approach:'Default strategy.',usesDefault:true},
+  brook:{label:'DEFAULT',approach:'Default strategy.',usesDefault:true},
   battlebot:{label:'DEFAULT',approach:'Default strategy.',usesDefault:true},
   brock:{label:'Banette + DEFAULT',approach:'Mega Banette + default strategy.',usesDefault:true},
   bruno:{label:'Banette + DEFAULT',approach:'Mega Banette + default strategy.',usesDefault:true,notes:['Use Earthquake on the last Pokémon.']},
   bugsy:{label:'DEFAULT',approach:'Default strategy.',usesDefault:true},
   chuck:{label:'DEFAULT',approach:'Default strategy.',usesDefault:true},
   cie:{label:'DEFAULT',approach:'Default strategy.',usesDefault:true},
-  erika:{label:'Custom team',approach:'Use Whimsicott, Shuckle, Golduck, Klefki, Volcarona, and Slowbro.',team:['Whimsicott, Shuckle, and Golduck follow the default strategy. Replace Ninjask with Klefki.','Klefki: Prankster, Bold or another defensive nature, Light Clay; Light Screen, Reflect, Thunder Wave, and Spikes. Use Reflect against Ferrothorn or Light Screen against a special attacker.','Volcarona: Timid, Leftovers; Roost, Quiver Dance, Fiery Dance, and Bug Buzz. Use Quiver Dance six times, Roost to recover HP, then mainly Fiery Dance. Use Bug Buzz against the opposing Volcarona.']},
+  erika:{label:'Custom team',approach:'Use Whimsicott, Shuckle, Golduck, Klefki, Volcarona, and Slowbro.',team:['Whimsicott, Shuckle, and Golduck follow the default strategy. Replace Ninjask with Klefki.', 'Use Reflect against Ferrothorn or Light Screen against a special attacker.', 'Use Quiver Dance six times, Roost to recover HP, then mainly Fiery Dance. Use Bug Buzz against the opposing Volcarona.']},
   gamerspewdieanddiepy:{label:'DEFAULT',approach:'Default strategy.',usesDefault:true},
   george:{label:'DEFAULT',approach:'Default strategy.',usesDefault:true},
   gingeryjones:{label:'DEFAULT',approach:'Default strategy.',usesDefault:true},
@@ -72,7 +72,7 @@ export const bossStrategies:Record<string,BossStrategy>={
   saphirr:{label:'DEFAULT + Fire',approach:'Default strategy + one Fire Pokémon in place of the second sweeper.',usesDefault:true,notes:['A Fire Pokémon is listed as an additional team requirement.']},
   sharyandshaui:{label:'DEFAULT',approach:'Default strategy.',usesDefault:true},
   spectify:{label:'Banette + DEFAULT',approach:'Mega Banette + default strategy.',usesDefault:true},
-  steven:{label:'Custom team',approach:'Steven strategy.',team:['Use Klefki, Shuckle, Golduck, Ninjask, Slowbro, and one additional Steel Pokémon. Steven requires two Steel Pokémon.','Klefki: Prankster, Bold or another defensive nature, Light Clay; Reflect, Light Screen, Thunder Wave, and Spikes. Start with Reflect and Spikes until it faints.','Switch to Shuckle and use Flash until it faints; then use Golduck to Flash until it faints.','Slowbro: Relaxed, Regenerator, Slowbronite; Calm Mind, Iron Defense, Slack Off, and Surf. Mega Evolve, use Iron Defense three times and Calm Mind six times. Use Slack Off when below 70% HP, then use Surf against the opposing team.']},
+  steven:{label:'Custom team',approach:'Steven strategy.',team:['Use Klefki, Shuckle, Golduck, Ninjask, Slowbro, and one additional Steel Pokémon. Steven requires two Steel Pokémon.','Start with Reflect and Spikes until it faints.','Switch to Shuckle and use Flash until it faints; then use Golduck to Flash until it faints.','Slowbro:Mega Evolve, use Iron Defense three times and Calm Mind six times. Use Slack Off when below 70% HP, then use Surf against the opposing team.']},
   terminator:{label:'DEFAULT',approach:'Default strategy.',usesDefault:true},
   thepumpking:{label:'Banette + DEFAULT',approach:'Mega Banette + default strategy.',usesDefault:true},
   thor:{label:'DEFAULT',approach:'Default strategy.',usesDefault:true,notes:['Use Rock Slide against Zapdos instead of Power Trip.']},
