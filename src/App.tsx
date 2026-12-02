@@ -13,7 +13,9 @@ import {
   Download,
   FileUp,
   FlaskConical,
+  GripVertical,
   LayoutDashboard,
+  Layers,
   MapPin,
   Minus,
   Newspaper,
@@ -24,6 +26,7 @@ import {
   Sparkles,
   Undo2,
   X,
+  Trash2,
 } from "lucide-react";
 import bossData from "./data/bossData.json";
 import bossPokemonTiers from "./data/bossPokemonTiers.json";
@@ -300,6 +303,8 @@ const defaults: Settings = {
     loveisland: true,
     boss: true,
   },
+  sidebarOrder: [...kinds],
+  customGroups: [],
   shortcut: "",
   updateFeedUrl: "",
   backgroundImage: "",
@@ -410,6 +415,36 @@ function mergeProgress(p: any): Progress {
         kinds,
         p.settings?.sidebarDailies,
       ),
+      sidebarOrder: Array.isArray(p.settings?.sidebarOrder)
+        ? [
+            ...new Set<Kind>(
+              p.settings.sidebarOrder.filter((kind: unknown): kind is Kind =>
+                kinds.includes(kind as Kind),
+              ),
+            ),
+            ...kinds.filter(
+              (kind) => !p.settings.sidebarOrder.includes(kind),
+            ),
+          ]
+        : [...kinds],
+      customGroups: Array.isArray(p.settings?.customGroups)
+        ? p.settings.customGroups
+            .filter(
+              (group: any) =>
+                group &&
+                typeof group.id === "string" &&
+                typeof group.name === "string" &&
+                Array.isArray(group.kinds),
+            )
+            .map((group: any) => ({
+              ...group,
+              kinds: [...new Set<Kind>(
+                group.kinds.filter((kind: unknown): kind is Kind =>
+                  kinds.includes(kind as Kind),
+                ),
+              )],
+            }))
+        : [],
       notifications: {
         ...defaults.notifications,
         ...p.settings?.notifications,
@@ -419,7 +454,7 @@ function mergeProgress(p: any): Progress {
   };
 }
 function countdown(ms: number) {
-  if (ms <= 0) return "Available now";
+  if (ms <= 0) return "Available";
   let s = Math.floor(ms / 1000),
     d = Math.floor(s / 86400);
   s %= 86400;
@@ -524,6 +559,7 @@ function CyclePanel({
   onTask,
   onComplete,
   onDayChange,
+  choiceReward,
   extra,
   species,
   speciesNote,
@@ -561,9 +597,21 @@ function CyclePanel({
       <div className="cycle-reward">
         <b>Today's reward</b>
         <div className="cycle-reward-items">
-          {rewards.map((r: string) => (
-            <NewsRewardLine key={r} reward={r} />
-          ))}
+          {choiceReward ? (
+            <div className="cycle-choice-reward">
+              <span className="cycle-reward-option">
+                <ItemIcon name="Reroll Shard" /> Reroll Shard +
+              </span>
+              <span className="cycle-choice-label">Choose one:</span>
+              {choiceReward.map((item: string) => (
+                <span className="cycle-reward-option" key={item}>
+                  <ItemIcon name={item} /> {item}
+                </span>
+              ))}
+            </div>
+          ) : (
+            rewards.map((r: string) => <NewsRewardLine key={r} reward={r} />)
+          )}
         </div>
         {quantity && <small>{quantity}</small>}
       </div>
@@ -1026,13 +1074,11 @@ function ActivityCard({
             <button onClick={onWiki}>
               {a.name} <span>↗</span>
             </button>
-            <span className={`pill ${state}`}>
-              {state === "available"
-                ? "AVAILABLE"
-                : state === "cooldown"
-                  ? "RECHARGING"
-                  : "EDIT TIMING"}
-            </span>
+            {state !== "available" && (
+              <span className={`pill ${state}`}>
+                {state === "cooldown" ? "COOLDOWN" : "EDIT TIMING"}
+              </span>
+            )}
           </div>
           <div className="location">
             <MapPin size={13} />
@@ -1136,7 +1182,7 @@ function ActivityCard({
         <div className="card-side">
           <div className="timer-label">
             {state === "available"
-              ? "READY TO GO"
+              ? ""
               : state === "cooldown"
                 ? "AVAILABLE IN"
                 : "TIMING NOT SET"}
@@ -1149,11 +1195,11 @@ function ActivityCard({
           )}
           {doneAt ? (
             <button className="done-btn undo-btn" onClick={onUnmark}>
-              <Undo2 size={15} /> Release
+              <Undo2 size={15} /> Undo
             </button>
           ) : (
             <button className="done-btn" onClick={onMark}>
-              <Check size={15} /> Caught it!
+              <Check size={15} />  Mark as done
             </button>
           )}
         </div>
@@ -1824,7 +1870,10 @@ function App() {
       batch?: Record<string, { doneAt?: number } | undefined>;
     } | null>(null),
     [toast, setToast] = useState(""),
-    [showSidebarManager, setShowSidebarManager] = useState(false);
+    [showSidebarManager, setShowSidebarManager] = useState(false),
+    [groupDraft, setGroupDraft] = useState<{ name: string; kinds: Kind[] } | null>(null),
+    [draggingKind, setDraggingKind] = useState<Kind | null>(null),
+    [showResetConfirm, setShowResetConfirm] = useState(false);
   useEffect(() => {
     (async () => {
       try {
@@ -1934,15 +1983,30 @@ function App() {
   };
   const canDoNow = (a: Activity) =>
     status(a) === "available" && !(a.kind === "boss" && weeklyBossCount >= 20);
+  const activeCustomGroup = progress.settings.customGroups?.find(
+    (group) => page === `group-${group.id}`,
+  );
+  const isCustomGroupPage = page.startsWith("group-");
+  useEffect(() => {
+    if (loaded && isCustomGroupPage && !activeCustomGroup) setPage("dashboard");
+  }, [loaded, isCustomGroupPage, activeCustomGroup]);
   const readyNow = activities.filter(canDoNow);
   const availabilityTasks = activities.filter(
-    (a) => (page === "dashboard" || a.kind === page) && canDoNow(a),
+    (a) =>
+      (page === "dashboard" ||
+        a.kind === page ||
+        activeCustomGroup?.kinds.includes(a.kind)) &&
+      canDoNow(a),
   );
   const list = useMemo(
     () =>
       activities
         .filter(
-          (a) => page === "dashboard" || page === "settings" || a.kind === page,
+          (a) =>
+            page === "dashboard" ||
+            page === "settings" ||
+            a.kind === page ||
+            !!activeCustomGroup?.kinds.includes(a.kind),
         )
         .filter(
           (a) =>
@@ -1961,14 +2025,14 @@ function App() {
               completionOrder || activities.indexOf(a) - activities.indexOf(b)
             );
           }
-          return page === "dashboard"
+          return page === "dashboard" || activeCustomGroup
             ? kinds.indexOf(a.kind) - kinds.indexOf(b.kind) ||
                 (a.kind === "digging"
                   ? activities.indexOf(a) - activities.indexOf(b)
                   : (remaining(a) ?? Infinity) - (remaining(b) ?? Infinity))
             : (remaining(a) ?? Infinity) - (remaining(b) ?? Infinity);
         }),
-    [page, region, readyOnly, query, now, progress],
+    [page, region, readyOnly, query, now, progress, activeCustomGroup],
   );
   const counters = {
     available: readyNow.length,
@@ -1991,6 +2055,38 @@ function App() {
       ),
     );
     if (!visible && page === kind) setPage("dashboard");
+  };
+  const reorderDaily = (dragged: Kind, target: Kind) => {
+    if (dragged === target) return;
+    const order = [...(progress.settings.sidebarOrder ?? kinds)];
+    const from = order.indexOf(dragged);
+    const to = order.indexOf(target);
+    if (from < 0 || to < 0) return;
+    order.splice(from, 1);
+    order.splice(to, 0, dragged);
+    updateSetting("sidebarOrder", order);
+  };
+  const saveCustomGroup = () => {
+    if (!groupDraft?.name.trim() || groupDraft.kinds.length === 0) return;
+    const groups = progress.settings.customGroups ?? [];
+    let suffix = 1;
+    while (groups.some((group) => group.id === `group-${suffix}`)) suffix++;
+    updateSetting("customGroups", [
+      ...groups,
+      {
+        id: `group-${suffix}`,
+        name: groupDraft.name.trim(),
+        kinds: kinds.filter((kind) => groupDraft.kinds.includes(kind)),
+      },
+    ]);
+    setGroupDraft(null);
+  };
+  const deleteCustomGroup = (group: NonNullable<Settings["customGroups"]>[number]) => {
+    updateSetting(
+      "customGroups",
+      (progress.settings.customGroups ?? []).filter((item) => item.id !== group.id),
+    );
+    if (page === `group-${group.id}`) setPage("dashboard");
   };
   const mark = (a: Activity) => {
     const old = progress.records[a.id]?.doneAt,
@@ -2144,12 +2240,15 @@ function App() {
         .catch(() => setToast("Invalid JSON file."));
   };
   const reset = () => {
-    if (confirm("Reset all saved progress and logs? This cannot be undone."))
-      setProgress({
-        ...blank,
-        weeklyBosses: { week: utcWeekKey(now), defeated: [] },
-        settings: progress.settings,
-      });
+    setShowResetConfirm(true);
+  };
+  const confirmReset = () => {
+    setProgress({
+      ...blank,
+      weeklyBosses: { week: utcWeekKey(now), defeated: [] },
+      settings: progress.settings,
+    });
+    setShowResetConfirm(false);
   };
   useEffect(() => {
     const week = utcWeekKey(now);
@@ -2225,29 +2324,19 @@ function App() {
       activities.filter((a) => a.kind === page),
       "activities across all regions",
     );
-  const nav = [
-    "dashboard",
-    "digging",
-    "excavation",
-    "pokestops",
-    "mushrooms",
-    "bug",
-    "celadon",
-    "news",
-    "loveisland",
-    "boss",
-    "settings",
-  ];
+  const nav = ["dashboard", ...(progress.settings.sidebarOrder ?? kinds), "settings"];
   const visibleNav = nav.filter(
     (n) =>
       n === "dashboard" ||
       n === "settings" ||
       progress.settings.sidebarDailies[n as Kind] !== false,
   );
-  const visibleDailies = kinds.filter(
+  const visibleDailies = (progress.settings.sidebarOrder ?? kinds).filter(
     (k) => progress.settings.sidebarDailies[k] !== false,
   );
+  const customGroups = progress.settings.customGroups ?? [];
   const dashboardSections = kinds.map((kind) => {
+    if (activeCustomGroup && !activeCustomGroup.kinds.includes(kind)) return null;
     const group = list.filter((a) => a.kind === kind);
     if (!group.length) return null;
     const Icon = icons[kind];
@@ -2380,8 +2469,8 @@ function App() {
           {a.bossId && <BossStrategyDetails bossId={a.bossId} compact />}
         </div>
         <div className="mini-row-timer">
-          <b className={rem === 0 ? "ready" : ""}>
-            {rem === null ? "Unknown" : countdown(rem)}
+      <b className={rem === 0 ? "ready" : ""}>
+            {rem === null ? "Unknown" : rem === 0 ? "" : countdown(rem)}
           </b>
           <button
             disabled={rem === null || (rem > 0 && !done)}
@@ -2395,7 +2484,7 @@ function App() {
             onClick={() => (done ? unmark(a) : mark(a))}
           >
             <Check size={14} />
-            <span>{done ? "Release" : "Caught it!"}</span>
+            <span>{done ? "Undo" : "Mark as done"}</span>
           </button>
         </div>
       </article>
@@ -2623,6 +2712,25 @@ function App() {
             </button>
           );
         })}
+        {customGroups.map((group) => {
+          const readyCount = activities.filter(
+            (activity) =>
+              group.kinds.includes(activity.kind) && canDoNow(activity),
+          ).length;
+          return (
+            <button
+              key={group.id}
+              className={`nav ${page === `group-${group.id}` ? "active" : ""}`}
+              onClick={() => setPage(`group-${group.id}`)}
+            >
+              <Layers size={17} />
+              <span className="custom-group-nav-name">{group.name}</span>
+              {progress.settings.showAvailabilityIndicator && readyCount > 0 && (
+                <span className="nav-count">{readyCount}</span>
+              )}
+            </button>
+          );
+        })}
         {visibleDailies.length === 0 && (
           <div className="sidebar-empty">All dailies are hidden.</div>
         )}
@@ -2661,17 +2769,116 @@ function App() {
                 </button>
               </header>
               <div className="sidebar-daily-options">
-                {kinds.map((k) => (
-                  <label key={k} className="switch-row">
-                    <span>{labels[k]}</span>
-                    <input
-                      type="checkbox"
-                      checked={progress.settings.sidebarDailies[k] !== false}
-                      onChange={(e) => setDailyVisible(k, e.target.checked)}
-                    />
-                  </label>
+                {(progress.settings.sidebarOrder ?? kinds).map((k) => (
+                  <div
+                    key={k}
+                    className={`daily-order-row ${draggingKind === k ? "dragging" : ""}`}
+                    draggable
+                    onDragStart={(e) => {
+                      setDraggingKind(k);
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("text/plain", k);
+                    }}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const dragged = e.dataTransfer.getData("text/plain") as Kind;
+                      if (dragged) reorderDaily(dragged, k);
+                    }}
+                    onDragEnd={() => setDraggingKind(null)}
+                  >
+                    <GripVertical size={15} aria-hidden="true" />
+                    <label className="switch-row">
+                      <span>{labels[k]}</span>
+                      <input
+                        type="checkbox"
+                        checked={progress.settings.sidebarDailies[k] !== false}
+                        onChange={(e) => setDailyVisible(k, e.target.checked)}
+                      />
+                    </label>
+                  </div>
                 ))}
               </div>
+              <section className="custom-group-manager">
+                <h3>Custom groups</h3>
+                <button
+                  type="button"
+                  className="custom-group-add"
+                  onClick={() => setGroupDraft({ name: "", kinds: [] })}
+                  disabled={groupDraft !== null}
+                >
+                  + New group
+                </button>
+                {groupDraft && (
+                  <div className="custom-group-form">
+                    <label className="custom-group-name">
+                      Group name
+                      <input
+                        autoFocus
+                        value={groupDraft.name}
+                        onChange={(e) =>
+                          setGroupDraft({ ...groupDraft, name: e.target.value })
+                        }
+                        placeholder="e.g. Kanto Run"
+                      />
+                    </label>
+                    <div className="custom-group-kind-options">
+                      {kinds.map((kind) => (
+                        <label key={kind}>
+                          <input
+                            type="checkbox"
+                            checked={groupDraft.kinds.includes(kind)}
+                            onChange={(e) =>
+                              setGroupDraft({
+                                ...groupDraft,
+                                kinds: e.target.checked
+                                  ? [...groupDraft.kinds, kind]
+                                  : groupDraft.kinds.filter((item) => item !== kind),
+                              })
+                            }
+                          />
+                          {labels[kind]}
+                        </label>
+                      ))}
+                    </div>
+                    <div className="custom-group-form-actions">
+                      <button
+                        type="button"
+                        onClick={saveCustomGroup}
+                        disabled={!groupDraft.name.trim() || groupDraft.kinds.length === 0}
+                      >
+                        Save group
+                      </button>
+                      <button type="button" onClick={() => setGroupDraft(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <div className="custom-group-list">
+                  {customGroups.map((group) => (
+                    <article className="custom-group-row" key={group.id}>
+                      <div>
+                        <strong>{group.name}</strong>
+                        <div className="custom-group-badges">
+                          {group.kinds.map((kind) => (
+                            <span key={kind}>{labels[kind]}</span>
+                          ))}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="custom-group-delete"
+                        title={`Delete ${group.name}`}
+                        aria-label={`Delete ${group.name}`}
+                        onClick={() => deleteCustomGroup(group)}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </article>
+                  ))}
+                </div>
+              </section>
             </section>
           </div>
         )}
@@ -2684,37 +2891,33 @@ function App() {
         </div>
       </aside>
       <section className="main">
-        <div className="topbar">
-          <div className="crumb">
-            Activity <span>/</span> {labels[page]}
-          </div>
-          <div className="top-actions">
-            <button
-              className="mini-launch-btn"
-              title="Open the mini task window"
-              onClick={() => window.desktop?.mini()}
-            >
-              <Minus size={16} />
-              <span>Mini window</span>
-            </button>
-            <div className="avatar">
-              <img
-                className="app-logo avatar-logo"
-                src="./logo.png"
-                alt="PRO Activity Tracker"
-              />
-            </div>
-          </div>
+        <div style={{ position: "absolute", top: 12, right: 16, zIndex: 10, display: "flex", alignItems: "center", gap: 8 }}>
+          <button
+            className="mini-launch-btn"
+            title="Open the mini task window"
+            onClick={() => window.desktop?.mini()}
+          >
+            <Minus size={16} />
+            <span>Mini window</span>
+          </button>
+          <img
+            className="app-logo avatar-logo"
+            src="./logo.png"
+            alt="PRO Activity Tracker"
+            style={{ width: 27, height: 27 }}
+          />
         </div>
         <main className="content">
           <div className="page-head">
             <div>
               <div className="eyebrow">PERSONAL ACTIVITY LOG</div>
               <h1>
-                {page === "dashboard" ? "What can I do now?" : labels[page]}
+                {page === "dashboard"
+                  ? "What can I do now?"
+                  : activeCustomGroup?.name ?? labels[page] ?? "Dashboard"}
               </h1>
               <p>
-                {page === "dashboard"
+                {page === "dashboard" || activeCustomGroup
                   ? "Your PRO routine, at a glance. Timers are calculated from saved timestamps."
                   : page === "settings"
                     ? "Preferences and local data controls."
@@ -2779,9 +2982,9 @@ function App() {
                     className={`filter ${readyOnly ? "selected" : ""}`}
                     onClick={() => setReadyOnly(!readyOnly)}
                   >
-                    <Check size={14} /> Available now
+                    <Check size={14} /> Available
                   </button>
-                  {page !== "dashboard" && (
+                  {page !== "dashboard" && !isCustomGroupPage && (
                     <button
                       className="wiki-btn toolbar-wiki-btn"
                       onClick={() =>
@@ -2793,7 +2996,9 @@ function App() {
                   )}
                 </div>
               </div>
-              {(page === "dashboard" || page === "boss") && (
+              {(page === "dashboard" ||
+                page === "boss" ||
+                activeCustomGroup?.kinds.includes("boss")) && (
                 <WeeklyBossTracker count={weeklyBossCount} now={now} />
               )}
               {page === "celadon" && (
@@ -2802,6 +3007,7 @@ function App() {
                   day={progress.celadonDay}
                   rewards={celadonRewards[progress.celadonDay - 1]}
                   quantity={celadonQuantities[progress.celadonDay - 1]}
+                  choiceReward={progress.celadonDay === 7 ? celadonRewards[6].slice(1) : null}
                   streak={progress.celadonStreak}
                   task={progress.celadonTask}
                   species={celadonSpecies}
@@ -2846,15 +3052,15 @@ function App() {
                   extra="Submit an OT Pokemon caught after the request. Resets at 00:00 GMT. Shiny doubles rewards. Every 25 requests: 48-hour Safari Pass."
                 />
               )}
-              {page === "dashboard" && (
+              {(page === "dashboard" || activeCustomGroup) && (
                 <div className="section-caption">
-                  <span>YOUR ACTIVITIES</span>
+                  <span>{activeCustomGroup?.name ?? "YOUR ACTIVITIES"}</span>
                   <span>{list.length} TRACKED</span>
                 </div>
               )}
               {page === "digging" && <DiggingInfo />}
               <div className="activities-scroll">
-                {page === "dashboard" ? (
+                {page === "dashboard" || activeCustomGroup ? (
                   dashboardSections
                 ) : page === "digging" || page === "pokestops" ? (
                   [...new Set(list.map((a) => a.region))].map((region) => {
@@ -2877,7 +3083,7 @@ function App() {
                           <button
                             className="region-complete"
                             disabled={readyCount === 0}
-                            title="Only tasks available now will be marked"
+                            title="Only tasks Available will be marked"
                             onClick={() => markRegion(region)}
                           >
                             Mark {readyCount} ready tasks
@@ -2903,14 +3109,6 @@ function App() {
               )}
             </>
           )}
-          <footer>
-            <span>
-              <i /> All progress saved locally on this device
-            </span>
-            <span>
-              PRO ACTIVITY TRACKER <b>·</b> {packageInfo.version}
-            </span>
-          </footer>
         </main>
       </section>
       {toast && (
@@ -2918,12 +3116,37 @@ function App() {
           {toast}
           {undo && (
             <button onClick={undoMark}>
-              <Undo2 size={14} /> Release
+              <Undo2 size={14} /> Undo
             </button>
           )}
           <button className="dismiss" onClick={() => setToast("")}>
             <X size={14} />
           </button>
+        </div>
+      )}
+      {showResetConfirm && (
+        <div className="sidebar-modal-backdrop">
+          <section
+            className="sidebar-modal reset-confirm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reset-confirm-title"
+          >
+            <header>
+              <div>
+                <h2 id="reset-confirm-title">PRO Activity Tracker</h2>
+                <p>Reset all saved progress and logs? This cannot be undone.</p>
+              </div>
+            </header>
+            <div className="custom-group-form-actions">
+              <button type="button" onClick={() => setShowResetConfirm(false)}>
+                Cancel
+              </button>
+              <button type="button" onClick={confirmReset}>
+                Reset progress
+              </button>
+            </div>
+          </section>
         </div>
       )}
     </div>

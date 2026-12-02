@@ -1,6 +1,6 @@
 {
   "name": "pro-activity-tracker",
-  "version": "1.1.0",
+  "version": "1.1.3",
   "private": true,
   "description": "Offline PRO activity tracker",
   "main": "dist-electron/main.js",
@@ -42,6 +42,7 @@
       "package.json"
     ],
     "win": {
+      "executableName": "PRO Activity Tracker",
       "target": [
         "nsis"
       ],
@@ -51,6 +52,7 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
+      "shortcutName": "PRO Activity Tracker",
       "createDesktopShortcut": true,
       "installerIcon": "build/pro.ico",
       "uninstallerIcon": "build/pro.ico",

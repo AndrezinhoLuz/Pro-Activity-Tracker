@@ -71,9 +71,9 @@ export const celadonRewards=[
  ['Pomeg Berry','Kelpsy Berry','Qualot Berry','Hondew Berry','Tamato Berry','Grepa Berry'],
  ['HP Up','Protein','Iron','Calcium','Zinc','Carbos','PP Up'],
  ['Goomy Ball','Pachirisu Ball','Ralts Ball','Rowlet Ball','Snorlax Ball','Spheal Ball','Wail Ball','Swail Ball'],
- ['Reroll Shard + one choice: Dome Fossil, Helix Fossil, Old Amber, Silver Disc']
+ ['Reroll Shard', 'Dome Fossil', 'Helix Fossil', 'Old Amber', 'Silver Disc']
 ];
-export const celadonQuantities=['1–5 each','1–6 each','1–5 each','1–10 each','1–5 each','1–3 each','1 chosen fossil/disc + 1 shard'];
+export const celadonQuantities=['1–5 each','1–6 each','1–5 each','1–10 each','1–5 each','1–3 each','1 Reroll Shard + 1 chosen fossil/disc'];
 export const newsRewards=[
  ['Poké Ball ×15'],['Ultra Ball ×10'],['Revival Herb ×5 OR Max Repel ×15'],['Rare Candy ×2'],['Focus Sash ×5 OR PP Up ×5'],['Master Ball ×1'],['Reroll Ticket OR Nature Reroll Ticket OR Small Train Ticket']
 ];
