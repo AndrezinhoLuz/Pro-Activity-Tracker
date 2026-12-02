@@ -129,7 +129,9 @@ async function promptAndValidateToken(env){
 function nextPatch(version){
   const match=/^(\d+)\.(\d+)\.(\d+)$/.exec(version);
   if(!match)throw new Error(`Expected a three-part package version, received "${version}".`);
-  return`${match[1]}.${match[2]}.${Number(match[3])+1}`;
+  const [major,minor,patch]=match.slice(1).map(Number);
+  if(patch>=99)return`${major}.${minor+1}.0`;
+  return`${major}.${minor}.${patch+1}`;
 }
 
 async function nextUnusedVersion(version,token){

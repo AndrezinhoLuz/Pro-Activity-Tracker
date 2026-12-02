@@ -1,4 +1,4 @@
-export type Drops={items:string[];pokemon:string[];itemNote?:string;wiki:string};
+export type Drops={items:string[];pokemon:string[];itemNote?:string;wiki:string;itemQuantities?:Record<string,string>;pokemonDetails?:Record<string,string>};
 const digWiki='https://wiki.pokemonrevolution.net/Diggable_Patches';
 const siteWiki='https://wiki.pokemonrevolution.net/';
 export const drops:Record<string,Drops>={
@@ -24,6 +24,13 @@ export const drops:Record<string,Drops>={
  'dig-route-210-north':{wiki:digWiki,items:['Pokéball','Water Gem','Elixir','Awakening','Oval Stone','Dawn Stone','Soft Sand','PP Max','Jaw Fossil','Sail Fossil','Big Nugget'],pokemon:['Sandshrew','Phanpy','Hippopotas']},
  'dig-route-211':{wiki:digWiki,items:['Pokéball','Rare Candy','Full Heal','Full Restore','Oval Stone','Great Ball','Repeat Ball','PP Max','Jaw Fossil','Sail Fossil','Macho Brace'],pokemon:['Graveler','Baltoy','Honedge']}
 };
+const loveIslandWiki='https://wiki.pokemonrevolution.net/Love_Island';
+const loveIslandItems=['Water Stone','Leaf Stone','Thunder Stone','Fire Stone','Shiny Stone','Prism Scale','Big Pearl','Deep Sea Tooth','Deep Sea Scale'];
+const loveIslandPokemon=['Geodude','Corsola','Carbink','Binacle'];
+const loveIslandPokemonDetails:Record<string,string>={Geodude:'Lv 31-38 · Common',Corsola:'Lv 31-38 · Common',Carbink:'Lv 31-38 · Uncommon',Binacle:'Lv 31-38 · Uncommon'};
+ drops['loveisland-crystals']={wiki:loveIslandWiki,items:loveIslandItems,pokemon:loveIslandPokemon,itemQuantities:Object.fromEntries(loveIslandItems.map(item=>[item,'1'])),pokemonDetails:loveIslandPokemonDetails};
+const loveIslandBerries=['Charti Berry','Chilan Berry','Colbur Berry','Kasib Berry','Kebia Berry','Payapa Berry','Rindo Berry','Roseli Berry','Shuca Berry','Tanga Berry','Yache Berry'];
+ drops['loveisland-berries']={wiki:loveIslandWiki,items:loveIslandBerries,pokemon:[],itemQuantities:Object.fromEntries(loveIslandBerries.map(item=>[item,'1-3']))};
 
 export const excavationItemPoints:Record<string,number|null>={
  'Revival Herb':1000,'Heal Powder':null,'Energy Powder':null,

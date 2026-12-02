@@ -54,6 +54,7 @@ The tray, mini window, configurable global shortcut, and Windows startup prefere
 - https://wiki.pokemonrevolution.net/Celadon_Daily_(task_system)
 - https://wiki.pokemonrevolution.net/Pok%C3%A9mon_News_Press
 - https://wiki.pokemonrevolution.net/Bosses
+- https://wiki.pokemonrevolution.net/Love_Island
 
 
 ## In-app updates

@@ -21,6 +21,7 @@ import {
   Search,
   Settings as SettingsIcon,
   Shovel,
+  Sparkles,
   Undo2,
   X,
 } from "lucide-react";
@@ -65,6 +66,7 @@ const kinds: Kind[] = [
   "bug",
   "celadon",
   "news",
+  "loveisland",
   "boss",
 ];
 const labels: Record<string, string> = {
@@ -76,6 +78,7 @@ const labels: Record<string, string> = {
   bug: "Bug Contest",
   celadon: "Celadon Daily",
   news: "News Press",
+  loveisland: "Love Island",
   boss: "Boss",
   settings: "Settings",
 };
@@ -88,6 +91,7 @@ const icons: Record<string, any> = {
   bug: Bug,
   celadon: CalendarDays,
   news: Newspaper,
+  loveisland: Sparkles,
   boss: ActivityIcon,
   settings: SettingsIcon,
 };
@@ -280,6 +284,7 @@ const defaults: Settings = {
     bug: true,
     celadon: true,
     news: true,
+    loveisland: true,
     boss: true,
   },
   startWithWindows: false,
@@ -292,6 +297,7 @@ const defaults: Settings = {
     bug: true,
     celadon: true,
     news: true,
+    loveisland: true,
     boss: true,
   },
   shortcut: "",
@@ -344,6 +350,25 @@ function mergeProgress(p: any): Progress {
         ...records[newId],
         doneAt: Math.max(records[newId]?.doneAt || 0, oldDoneAt),
       };
+  }
+  for (const [oldPrefix, groupId] of [
+    ["loveisland-crystal-", "loveisland-crystals"],
+    ["loveisland-stump-", "loveisland-berries"],
+  ]) {
+    const oldTimes = (
+      Object.entries(records) as [string, { doneAt?: number }][]
+    )
+      .filter(
+        ([id, record]) =>
+          id.startsWith(oldPrefix) && Number.isFinite(record?.doneAt),
+      )
+      .map(([, record]) => record.doneAt as number);
+    if (oldTimes.length) {
+      records[groupId] = {
+        ...records[groupId],
+        doneAt: Math.max(records[groupId]?.doneAt || 0, ...oldTimes),
+      };
+    }
   }
   const celadonStreak = p.celadonStreak ?? blank.celadonStreak,
     newsStreak = p.newsStreak ?? blank.newsStreak;
@@ -939,7 +964,7 @@ function ExcavationItemTiles({ items }: any) {
     </div>
   );
 }
-function SpeciesTiles({ names, membersOnly }: any) {
+function SpeciesTiles({ names, membersOnly, details = {} }: any) {
   return (
     <div className="loot-grid">
       {names.map((name: string) => {
@@ -966,7 +991,12 @@ function SpeciesTiles({ names, membersOnly }: any) {
                 <small>Photo missing</small>
               </span>
             )}
-            <span>{name}</span>
+            <span>
+              {name}
+              {details[name] && (
+                <small className="item-quantity">{details[name]}</small>
+              )}
+            </span>
           </span>
         );
       })}
@@ -1000,7 +1030,7 @@ function ActivityCard({
               {state === "available"
                 ? "AVAILABLE"
                 : state === "cooldown"
-                  ? "ON COOLDOWN"
+                  ? "RECHARGING"
                   : "EDIT TIMING"}
             </span>
           </div>
@@ -1030,9 +1060,17 @@ function ActivityCard({
                 {loot && (
                   <>
                     <h4>Items</h4>
-                    <ItemTiles items={loot.items} />
-                    <h4>Pokemon</h4>
-                    <SpeciesTiles names={loot.pokemon} membersOnly />
+                    <ItemTiles items={loot.items} quantities={loot.itemQuantities} />
+                    {loot.pokemon.length > 0 && (
+                      <>
+                        <h4>Pokemon</h4>
+                        <SpeciesTiles
+                          names={loot.pokemon}
+                          membersOnly
+                          details={loot.pokemonDetails}
+                        />
+                      </>
+                    )}
                   </>
                 )}
                 {a.kind === "pokestops" && (
@@ -1111,11 +1149,11 @@ function ActivityCard({
           )}
           {doneAt ? (
             <button className="done-btn undo-btn" onClick={onUnmark}>
-              <Undo2 size={15} /> Undo mark
+              <Undo2 size={15} /> Release
             </button>
           ) : (
             <button className="done-btn" onClick={onMark}>
-              <Check size={15} /> Mark as done
+              <Check size={15} /> Caught it!
             </button>
           )}
         </div>
@@ -2196,6 +2234,7 @@ function App() {
     "bug",
     "celadon",
     "news",
+    "loveisland",
     "boss",
     "settings",
   ];
@@ -2214,7 +2253,10 @@ function App() {
     const Icon = icons[kind];
     const readyCount = group.filter(canDoNow).length;
     return (
-      <section className={`dashboard-task-group task-${kind}`} key={kind}>
+      <section
+        className={`dashboard-task-group ${kind === "loveisland" ? "task-love-island" : `task-${kind}`}`}
+        key={kind}
+      >
         <header className="dashboard-task-heading">
           <span className="dashboard-task-icon">
             <Icon size={16} />
@@ -2353,7 +2395,7 @@ function App() {
             onClick={() => (done ? unmark(a) : mark(a))}
           >
             <Check size={14} />
-            <span>{done ? "Undo" : "Mark"}</span>
+            <span>{done ? "Release" : "Caught it!"}</span>
           </button>
         </div>
       </article>
@@ -2722,7 +2764,6 @@ function App() {
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Search activities, places, rewards…"
                   />
-                  <kbd>⌘ K</kbd>
                 </div>
                 <div className="filters">
                   <select
@@ -2877,7 +2918,7 @@ function App() {
           {toast}
           {undo && (
             <button onClick={undoMark}>
-              <Undo2 size={14} /> Undo
+              <Undo2 size={14} /> Release
             </button>
           )}
           <button className="dismiss" onClick={() => setToast("")}>
