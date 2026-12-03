@@ -19,6 +19,7 @@ import {
   MapPin,
   Minus,
   Newspaper,
+  Pencil,
   RotateCcw,
   Search,
   Settings as SettingsIcon,
@@ -61,6 +62,7 @@ import {
 } from "./data/sidebarVisibility";
 import packageInfo from "../package.json";
 import type { Activity, BossTier, Kind, Progress, Settings } from "./types";
+type CustomGroup = NonNullable<Settings["customGroups"]>[number];
 const kinds: Kind[] = [
   "digging",
   "excavation",
@@ -72,6 +74,45 @@ const kinds: Kind[] = [
   "loveisland",
   "boss",
 ];
+const kindEntryKey = (kind: Kind) => `kind:${kind}`;
+const groupEntryKey = (id: string) => `group:${id}`;
+function normalizeCustomGroups(saved: unknown): CustomGroup[] {
+  if (!Array.isArray(saved)) return [];
+  return saved
+    .filter(
+      (group: any) =>
+        group &&
+        typeof group.id === "string" &&
+        typeof group.name === "string" &&
+        Array.isArray(group.kinds),
+    )
+    .map((group: any) => ({
+      ...group,
+      kinds: [...new Set<Kind>(
+        group.kinds.filter((kind: unknown): kind is Kind =>
+          kinds.includes(kind as Kind),
+        ),
+      )],
+    }));
+}
+function normalizeSidebarOrder(saved: unknown, groups: CustomGroup[]) {
+  const keys = [
+    ...kinds.map(kindEntryKey),
+    ...groups.map((group) => groupEntryKey(group.id)),
+  ];
+  const normalized = Array.isArray(saved)
+    ? saved
+        .map((key: unknown) =>
+          typeof key === "string" && kinds.includes(key as Kind)
+            ? kindEntryKey(key as Kind)
+            : key,
+        )
+        .filter((key: unknown): key is string =>
+          typeof key === "string" && keys.includes(key),
+        )
+    : [];
+  return [...new Set(normalized), ...keys.filter((key) => !normalized.includes(key))];
+}
 const labels: Record<string, string> = {
   dashboard: "Dashboard",
   digging: "Digging",
@@ -303,7 +344,7 @@ const defaults: Settings = {
     loveisland: true,
     boss: true,
   },
-  sidebarOrder: [...kinds],
+  sidebarOrder: kinds.map(kindEntryKey),
   customGroups: [],
   shortcut: "",
   updateFeedUrl: "",
@@ -339,6 +380,20 @@ const migratedRecordIds: Record<string, string> = {
 };
 const nextCycleDay = (day: number) => (day % 7) + 1;
 const previousCycleDay = (day: number) => ((day + 5) % 7) + 1;
+function moveBeforeOrAfter<T>(
+  items: T[],
+  dragged: T,
+  target: T,
+  after: boolean,
+) {
+  const from = items.indexOf(dragged);
+  if (from < 0 || dragged === target) return items;
+  const next = items.filter((_, index) => index !== from);
+  const targetIndex = next.indexOf(target);
+  if (targetIndex < 0) return items;
+  next.splice(targetIndex + Number(after), 0, dragged);
+  return next;
+}
 function mergeProgress(p: any): Progress {
   const records = { ...(p.records || {}) };
   for (const [id, record] of Object.entries(records)) {
@@ -396,6 +451,11 @@ function mergeProgress(p: any): Progress {
     )
       ? (p.settings.mini.selectedBossTier as BossTier)
       : undefined;
+  const customGroups = normalizeCustomGroups(p.settings?.customGroups);
+  const sidebarOrder = normalizeSidebarOrder(
+    p.settings?.sidebarOrder,
+    customGroups,
+  );
   return {
     ...blank,
     ...p,
@@ -415,36 +475,8 @@ function mergeProgress(p: any): Progress {
         kinds,
         p.settings?.sidebarDailies,
       ),
-      sidebarOrder: Array.isArray(p.settings?.sidebarOrder)
-        ? [
-            ...new Set<Kind>(
-              p.settings.sidebarOrder.filter((kind: unknown): kind is Kind =>
-                kinds.includes(kind as Kind),
-              ),
-            ),
-            ...kinds.filter(
-              (kind) => !p.settings.sidebarOrder.includes(kind),
-            ),
-          ]
-        : [...kinds],
-      customGroups: Array.isArray(p.settings?.customGroups)
-        ? p.settings.customGroups
-            .filter(
-              (group: any) =>
-                group &&
-                typeof group.id === "string" &&
-                typeof group.name === "string" &&
-                Array.isArray(group.kinds),
-            )
-            .map((group: any) => ({
-              ...group,
-              kinds: [...new Set<Kind>(
-                group.kinds.filter((kind: unknown): kind is Kind =>
-                  kinds.includes(kind as Kind),
-                ),
-              )],
-            }))
-        : [],
+      sidebarOrder,
+      customGroups,
       notifications: {
         ...defaults.notifications,
         ...p.settings?.notifications,
@@ -798,16 +830,10 @@ function MiniPicker({
     </div>
   );
 }
-function MiniBugEncounters() {
+function MiniBugDetails() {
   return (
-    <section
-      className="mini-bug-encounters"
-      aria-label="Bug Contest Pokémon by tier"
-    >
-      <header>
-        <strong>Contest Pokémon by tier</strong>
-        <small>Bonus score added to level + IVs</small>
-      </header>
+    <>
+      <small className="mini-bug-score-note">Bonus score added to level + IVs</small>
       <div className="mini-bug-tier-grid">
         {bugContestTiers.map((group) => (
           <article className="mini-bug-tier" key={group.tier}>
@@ -826,7 +852,7 @@ function MiniBugEncounters() {
           </article>
         ))}
       </div>
-    </section>
+    </>
   );
 }
 function DiggingInfo() {
@@ -1856,6 +1882,13 @@ function BossTierRoster() {
 function App() {
   const mini = new URLSearchParams(location.search).has("mini");
   const skipNextSave = useRef(false);
+  const reorderElements = useRef(new Map<string, HTMLElement>());
+  const reorderAnimations = useRef(new WeakMap<HTMLElement, Animation>());
+  const sidebarOrderPreviewRef = useRef<string[] | null>(null);
+  const draggedEntryRef = useRef<string | null>(null);
+  const draggedGroupKindRef = useRef<Kind | null>(null);
+  const pendingOrderMoveRef = useRef<string | null>(null);
+  const orderMoveTimerRef = useRef<number | null>(null);
   const [page, setPage] = useState("dashboard"),
     [progress, setProgress] = useState(blank),
     [loaded, setLoaded] = useState(false),
@@ -1871,8 +1904,11 @@ function App() {
     } | null>(null),
     [toast, setToast] = useState(""),
     [showSidebarManager, setShowSidebarManager] = useState(false),
-    [groupDraft, setGroupDraft] = useState<{ name: string; kinds: Kind[] } | null>(null),
-    [draggingKind, setDraggingKind] = useState<Kind | null>(null),
+    [groupDraft, setGroupDraft] = useState<{ id?: string; name: string; kinds: Kind[] } | null>(null),
+    [draggingEntry, setDraggingEntry] = useState<string | null>(null),
+    [draggingGroupKind, setDraggingGroupKind] = useState<Kind | null>(null),
+    [expandedMiniBugId, setExpandedMiniBugId] = useState<string | null>(null),
+    [sidebarOrderPreview, setSidebarOrderPreview] = useState<string[] | null>(null),
     [showResetConfirm, setShowResetConfirm] = useState(false);
   useEffect(() => {
     (async () => {
@@ -2056,35 +2092,194 @@ function App() {
     );
     if (!visible && page === kind) setPage("dashboard");
   };
-  const reorderDaily = (dragged: Kind, target: Kind) => {
-    if (dragged === target) return;
-    const order = [...(progress.settings.sidebarOrder ?? kinds)];
-    const from = order.indexOf(dragged);
-    const to = order.indexOf(target);
-    if (from < 0 || to < 0) return;
-    order.splice(from, 1);
-    order.splice(to, 0, dragged);
-    updateSetting("sidebarOrder", order);
+  const animateReorder = (commit: () => void) => {
+    const before = new Map<string, { element: HTMLElement; rect: DOMRect }>();
+    reorderElements.current.forEach((element, key) => {
+      reorderAnimations.current.get(element)?.cancel();
+      before.set(key, { element, rect: element.getBoundingClientRect() });
+    });
+    commit();
+    requestAnimationFrame(() => {
+      before.forEach(({ element, rect }, key) => {
+        if (!element.isConnected) return;
+        const next = reorderElements.current.get(key);
+        if (!next) return;
+        const moved = next.getBoundingClientRect();
+        const dx = rect.left - moved.left;
+        const dy = rect.top - moved.top;
+        if (!dx && !dy) return;
+        const animation = next.animate(
+          [
+            { transform: `translate(${dx}px, ${dy}px)` },
+            { transform: "translate(0, 0)" },
+          ],
+          { duration: 150, easing: "cubic-bezier(.2,.8,.2,1)" },
+        );
+        reorderAnimations.current.set(next, animation);
+        animation.onfinish = () => {
+          if (reorderAnimations.current.get(next) === animation)
+            reorderAnimations.current.delete(next);
+        };
+      });
+    });
+  };
+  const previewSidebarOrder = (
+    dragged: string,
+    target: string,
+    after: boolean,
+  ) => {
+    const current = sidebarOrderPreviewRef.current;
+    if (!current) return;
+    const next = moveBeforeOrAfter(current, dragged, target, after);
+    if (next === current || next.every((key, index) => key === current[index]))
+      return;
+    sidebarOrderPreviewRef.current = next;
+    animateReorder(() => setSidebarOrderPreview(next));
+  };
+  const scheduleSidebarOrderPreview = (
+    dragged: string,
+    target: string,
+    after: boolean,
+  ) => {
+    const pendingKey = `${dragged}|${target}|${after}`;
+    if (pendingOrderMoveRef.current === pendingKey) return;
+    if (orderMoveTimerRef.current !== null)
+      window.clearTimeout(orderMoveTimerRef.current);
+    pendingOrderMoveRef.current = pendingKey;
+    orderMoveTimerRef.current = window.setTimeout(() => {
+      if (pendingOrderMoveRef.current === pendingKey)
+        previewSidebarOrder(dragged, target, after);
+      pendingOrderMoveRef.current = null;
+      orderMoveTimerRef.current = null;
+    }, 0);
+  };
+  const clearPendingOrderMove = () => {
+    if (orderMoveTimerRef.current !== null)
+      window.clearTimeout(orderMoveTimerRef.current);
+    orderMoveTimerRef.current = null;
+    pendingOrderMoveRef.current = null;
+  };
+  const beginSidebarEntryDrag = (entry: string) => {
+    const order = [
+      ...(sidebarOrderPreviewRef.current ?? sidebarOrder),
+    ];
+    sidebarOrderPreviewRef.current = order;
+    draggedEntryRef.current = entry;
+    setSidebarOrderPreview(order);
+    setDraggingEntry(entry);
+  };
+  const dragOverSidebarEntry = (target: string, after: boolean) => {
+    const dragged = draggedEntryRef.current;
+    if (dragged) scheduleSidebarOrderPreview(dragged, target, after);
+  };
+  const dropSidebarEntry = (target: string, after: boolean) => {
+    const dragged = draggedEntryRef.current;
+    clearPendingOrderMove();
+    if (dragged) previewSidebarOrder(dragged, target, after);
+    finishSidebarOrder();
+  };
+  const sidebarEntryDragProps = (entry: string) => ({
+    draggable: true,
+    onDragStart: (e: React.DragEvent<HTMLElement>) => {
+      beginSidebarEntryDrag(entry);
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", entry);
+    },
+    onDragOver: (e: React.DragEvent<HTMLElement>) => {
+      e.preventDefault();
+      const rect = e.currentTarget.getBoundingClientRect();
+      dragOverSidebarEntry(entry, e.clientY > rect.top + rect.height / 2);
+    },
+    onDrop: (e: React.DragEvent<HTMLElement>) => {
+      e.preventDefault();
+      const rect = e.currentTarget.getBoundingClientRect();
+      dropSidebarEntry(entry, e.clientY > rect.top + rect.height / 2);
+    },
+    onDragEnd: cancelSidebarOrder,
+  });
+  const finishSidebarOrder = () => {
+    clearPendingOrderMove();
+    const order = sidebarOrderPreviewRef.current;
+    if (order) updateSetting("sidebarOrder", order);
+    sidebarOrderPreviewRef.current = null;
+    draggedEntryRef.current = null;
+    setSidebarOrderPreview(null);
+    setDraggingEntry(null);
+  };
+  const cancelSidebarOrder = () => {
+    clearPendingOrderMove();
+    if (sidebarOrderPreviewRef.current) {
+      sidebarOrderPreviewRef.current = null;
+      animateReorder(() => setSidebarOrderPreview(null));
+    }
+    draggedEntryRef.current = null;
+    setDraggingEntry(null);
   };
   const saveCustomGroup = () => {
     if (!groupDraft?.name.trim() || groupDraft.kinds.length === 0) return;
     const groups = progress.settings.customGroups ?? [];
+    const updatedGroup = {
+      id: groupDraft.id,
+      name: groupDraft.name.trim(),
+      kinds: [...groupDraft.kinds],
+    };
+    if (groupDraft.id) {
+      updateSetting(
+        "customGroups",
+        groups.map((group) =>
+          group.id === groupDraft.id
+            ? { ...group, name: updatedGroup.name, kinds: updatedGroup.kinds }
+            : group,
+        ),
+      );
+      setGroupDraft(null);
+      return;
+    }
     let suffix = 1;
     while (groups.some((group) => group.id === `group-${suffix}`)) suffix++;
+    const id = `group-${suffix}`;
     updateSetting("customGroups", [
       ...groups,
       {
-        id: `group-${suffix}`,
-        name: groupDraft.name.trim(),
-        kinds: kinds.filter((kind) => groupDraft.kinds.includes(kind)),
+        id,
+        name: updatedGroup.name,
+        kinds: updatedGroup.kinds,
       },
+    ]);
+    updateSetting("sidebarOrder", [
+      ...(progress.settings.sidebarOrder ?? kinds.map(kindEntryKey)),
+      groupEntryKey(id),
     ]);
     setGroupDraft(null);
   };
+  const editCustomGroup = (group: CustomGroup) =>
+    setGroupDraft({ id: group.id, name: group.name, kinds: [...group.kinds] });
+  const reorderGroupDraftKind = (
+    dragged: Kind,
+    target: Kind,
+    after: boolean,
+  ) => {
+    const current = groupDraft;
+    if (!current) return;
+    const nextKinds = moveBeforeOrAfter(current.kinds, dragged, target, after);
+    if (nextKinds.every((kind, index) => kind === current.kinds[index])) return;
+    animateReorder(() =>
+      setGroupDraft((draft) =>
+        draft ? { ...draft, kinds: nextKinds } : draft,
+      ),
+    );
+  };
   const deleteCustomGroup = (group: NonNullable<Settings["customGroups"]>[number]) => {
+    if (groupDraft?.id === group.id) setGroupDraft(null);
     updateSetting(
       "customGroups",
       (progress.settings.customGroups ?? []).filter((item) => item.id !== group.id),
+    );
+    updateSetting(
+      "sidebarOrder",
+      (progress.settings.sidebarOrder ?? kinds.map(kindEntryKey)).filter(
+        (key) => key !== groupEntryKey(group.id),
+      ),
     );
     if (page === `group-${group.id}`) setPage("dashboard");
   };
@@ -2324,18 +2519,23 @@ function App() {
       activities.filter((a) => a.kind === page),
       "activities across all regions",
     );
-  const nav = ["dashboard", ...(progress.settings.sidebarOrder ?? kinds), "settings"];
-  const visibleNav = nav.filter(
-    (n) =>
-      n === "dashboard" ||
-      n === "settings" ||
-      progress.settings.sidebarDailies[n as Kind] !== false,
-  );
-  const visibleDailies = (progress.settings.sidebarOrder ?? kinds).filter(
-    (k) => progress.settings.sidebarDailies[k] !== false,
-  );
   const customGroups = progress.settings.customGroups ?? [];
-  const dashboardSections = kinds.map((kind) => {
+  const sidebarOrder =
+    sidebarOrderPreview ??
+    progress.settings.sidebarOrder ??
+    normalizeSidebarOrder([], customGroups);
+  const visibleSidebarEntries = sidebarOrder.filter((key) => {
+    if (key.startsWith("kind:"))
+      return progress.settings.sidebarDailies[key.slice(5) as Kind] !== false;
+    if (key.startsWith("group:"))
+      return customGroups.some((group) => groupEntryKey(group.id) === key);
+    return false;
+  });
+  const visibleNav = ["dashboard", ...visibleSidebarEntries, "settings"];
+  const visibleDailies = visibleSidebarEntries.flatMap((key) =>
+    key.startsWith("kind:") ? [key.slice(5) as Kind] : [],
+  );
+  const dashboardSections = (activeCustomGroup?.kinds ?? kinds).map((kind) => {
     if (activeCustomGroup && !activeCustomGroup.kinds.includes(kind)) return null;
     const group = list.filter((a) => a.kind === kind);
     if (!group.length) return null;
@@ -2380,33 +2580,68 @@ function App() {
   const legacyMiniActivity = activities.find(
     (a) => a.id === progress.settings.mini.selectedActivity,
   );
-  const visibleMiniKinds = kinds.filter(
-    (kind) => progress.settings.sidebarDailies[kind] !== false,
-  );
   const savedMiniKind = (progress.settings.mini.selectedKind ??
     legacyMiniActivity?.kind ??
     "digging") as Kind;
-  const miniKind = (
-    visibleMiniKinds.includes(savedMiniKind)
-      ? savedMiniKind
-      : (visibleMiniKinds[0] ?? savedMiniKind)
-  ) as Kind;
-  const miniDailyHidden = progress.settings.sidebarDailies[miniKind] === false;
+  const miniDailyOptions = sidebarOrder.flatMap((entry) => {
+    if (entry.startsWith("kind:")) {
+      const kind = entry.slice(5) as Kind;
+      return progress.settings.sidebarDailies[kind] === false
+        ? []
+        : [
+            {
+              value: entry,
+              label: labels[kind],
+              kinds: [kind],
+              kind,
+              groupId: undefined as string | undefined,
+            },
+          ];
+    }
+    if (entry.startsWith("group:")) {
+      const group = customGroups.find(
+        (item) => groupEntryKey(item.id) === entry,
+      );
+      return group
+        ? [
+            {
+              value: entry,
+              label: group.name,
+              kinds: group.kinds,
+              kind: undefined as Kind | undefined,
+              groupId: group.id as string | undefined,
+            },
+          ]
+        : [];
+    }
+    return [];
+  });
+  const savedMiniDaily =
+    progress.settings.mini.selectedDaily ?? `kind:${savedMiniKind}`;
+  const miniDaily =
+    miniDailyOptions.find((option) => option.value === savedMiniDaily) ??
+    miniDailyOptions[0];
+  const miniDailyKinds = miniDaily?.kinds ?? [];
+  const miniKind = miniDaily?.kind ?? miniDailyKinds[0] ?? savedMiniKind;
+  const miniDailyHidden = !miniDaily;
+  const miniHasBoss = miniDailyKinds.includes("boss");
   const miniRegion = progress.settings.mini.selectedRegion ?? "All regions";
   const selectedBossTier = progress.settings.mini.selectedBossTier;
   const miniRegions = [
     "All regions",
     ...new Set(
-      activities.filter((a) => a.kind === miniKind).map((a) => a.region),
+      activities
+        .filter((a) => miniDailyKinds.includes(a.kind))
+        .map((a) => a.region),
     ),
   ];
   const miniActivities = activities
     .filter(
       (a) =>
         !miniDailyHidden &&
-        a.kind === miniKind &&
+        miniDailyKinds.includes(a.kind) &&
         (miniRegion === "All regions" || a.region === miniRegion) &&
-        (miniKind !== "boss" ||
+        (a.kind !== "boss" ||
           (!!selectedBossTier &&
             bossTierNames[selectedBossTier].includes(a.name))),
     )
@@ -2419,7 +2654,11 @@ function App() {
         !!progress.records[b.id]?.doneAt &&
         remaining(b) !== null &&
         remaining(b)! > 0;
+      const kindOrder = miniDaily?.groupId
+        ? miniDailyKinds.indexOf(a.kind) - miniDailyKinds.indexOf(b.kind)
+        : 0;
       return (
+        kindOrder ||
         Number(aDone) - Number(bDone) ||
         (miniKind === "digging"
           ? activities.indexOf(a) - activities.indexOf(b)
@@ -2434,7 +2673,7 @@ function App() {
     return rem !== null && rem > 0;
   }).length;
   const miniBossGroups =
-    miniKind === "boss"
+    miniHasBoss
       ? ["Kanto", "Johto", "Hoenn", "Sinnoh"]
           .filter((region) => miniActivities.some((a) => a.region === region))
           .map((region) => ({
@@ -2444,6 +2683,7 @@ function App() {
       : [];
   const renderMiniActivity = (a: Activity) => {
     const rem = remaining(a),
+      bugInfoExpanded = a.kind === "bug" && expandedMiniBugId === a.id,
       done = !!progress.records[a.id]?.doneAt && rem !== null && rem > 0,
       state = done
         ? "done"
@@ -2459,6 +2699,21 @@ function App() {
           <div className="mini-row-heading">
             <strong>{a.name}</strong>
             <span className="mini-region-badge">{a.region}</span>
+            {a.kind === "bug" && (
+              <button
+                type="button"
+                className="mini-bug-card-expand"
+                aria-expanded={bugInfoExpanded}
+                aria-label={bugInfoExpanded ? "Hide contest details" : "Show contest details"}
+                title={bugInfoExpanded ? "Hide details" : "Show details"}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setExpandedMiniBugId(bugInfoExpanded ? null : a.id);
+                }}
+              >
+                {bugInfoExpanded ? "−" : "+"}
+              </button>
+            )}
           </div>
           <small>{a.location}</small>
           {a.requirement && (
@@ -2487,6 +2742,11 @@ function App() {
             <span>{done ? "Undo" : "Mark as done"}</span>
           </button>
         </div>
+        {a.kind === "bug" && bugInfoExpanded && (
+          <div className="mini-bug-card-details">
+            <MiniBugDetails />
+          </div>
+        )}
       </article>
     );
   };
@@ -2523,26 +2783,29 @@ function App() {
           </div>
         </header>
         <div className="mini-select-grid">
-          {visibleMiniKinds.length > 0 ? (
+          {miniDailyOptions.length > 0 ? (
             <MiniPicker
               label="Dailies"
-              value={miniKind}
-              options={visibleMiniKinds.map((kind) => ({
-                value: kind,
-                label: labels[kind],
+              value={miniDaily?.value ?? ""}
+              options={miniDailyOptions.map((option) => ({
+                value: option.value,
+                label: option.label,
               }))}
               onChange={(value) => {
-                const kind = value as Kind;
+                const selected = miniDailyOptions.find(
+                  (option) => option.value === value,
+                );
                 setProgress((p) => ({
                   ...p,
                   settings: {
                     ...p.settings,
                     mini: {
                       ...p.settings.mini,
-                      selectedKind: kind,
+                      selectedDaily: value,
+                      selectedKind: selected?.kind,
                       selectedRegion: activities.some(
                         (a) =>
-                          a.kind === kind &&
+                          selected?.kinds.includes(a.kind) &&
                           a.region === p.settings.mini.selectedRegion,
                       )
                         ? p.settings.mini.selectedRegion
@@ -2577,7 +2840,7 @@ function App() {
               }
             />
           )}
-          {!miniDailyHidden && miniKind === "boss" && (
+          {!miniDailyHidden && miniHasBoss && (
             <MiniPicker
               label="Boss tier"
               value={selectedBossTier ?? ""}
@@ -2599,7 +2862,7 @@ function App() {
         </div>
         <section className="mini-overview">
           <div className="mini-overview-title">
-            <strong>{labels[miniKind]}</strong>
+            <strong>{miniDaily?.label ?? labels[miniKind]}</strong>
             <span className="mini-region-badge">{miniRegion}</span>
           </div>
           <div className="mini-overview-counts">
@@ -2611,7 +2874,7 @@ function App() {
             </span>
           </div>
         </section>
-        {!miniDailyHidden && miniKind === "boss" && (
+        {!miniDailyHidden && miniHasBoss && (
           <WeeklyBossTracker count={weeklyBossCount} now={now} compact />
         )}
         {miniDailyHidden ? (
@@ -2620,7 +2883,7 @@ function App() {
             your sidebar.
           </div>
         ) : (
-          miniKind === "boss" &&
+          miniHasBoss &&
           !selectedBossTier && (
             <p className="mini-tier-placeholder">
               Choose a boss tier to review only its bosses.
@@ -2629,9 +2892,9 @@ function App() {
         )}
         {!miniDailyHidden && (
           <div
-            className={`mini-task-list ${miniKind === "bug" ? "mini-task-list-bug" : ""}`}
+            className={`mini-task-list ${miniDailyKinds.includes("bug") ? "mini-task-list-bug" : ""}`}
           >
-            {miniKind === "boss"
+            {miniKind === "boss" && !miniDaily?.groupId
               ? miniBossGroups.map((group) => (
                   <section className="mini-boss-region" key={group.region}>
                     <h3>
@@ -2644,7 +2907,6 @@ function App() {
               : miniActivities.map(renderMiniActivity)}
           </div>
         )}
-        {miniKind === "bug" && <MiniBugEncounters />}
         <label className="mini-always-top">
           <input
             type="checkbox"
@@ -2684,11 +2946,36 @@ function App() {
           </div>
         </div>
         <div className="nav-label">DAILY TASK</div>
-        {visibleNav.map((n) => {
+        {visibleNav.map((entry) => {
+          if (entry.startsWith("group:")) {
+            const group = customGroups.find(
+              (item) => groupEntryKey(item.id) === entry,
+            );
+            if (!group) return null;
+            const groupPage = `group-${group.id}`;
+            const readyCount = activities.filter(
+              (activity) =>
+                group.kinds.includes(activity.kind) && canDoNow(activity),
+            ).length;
+            return (
+              <button
+                key={entry}
+                className={`nav ${page === groupPage ? "active" : ""}`}
+                onClick={() => setPage(groupPage)}
+              >
+                <Layers size={17} />
+                <span className="custom-group-nav-name">{group.name}</span>
+                {progress.settings.showAvailabilityIndicator && readyCount > 0 && (
+                  <span className="nav-count">{readyCount}</span>
+                )}
+              </button>
+            );
+          }
+          const n = entry.startsWith("kind:") ? entry.slice(5) : entry;
           const Icon = icons[n];
           return (
             <button
-              key={n}
+              key={entry}
               className={`nav ${page === n ? "active" : ""}`}
               onClick={() => setPage(n)}
             >
@@ -2700,7 +2987,7 @@ function App() {
                   <span className="nav-count">{counters.available}</span>
                 )}
               {progress.settings.showAvailabilityIndicator &&
-                kinds.includes(n as Kind) &&
+                entry.startsWith("kind:") &&
                 activities.some((a) => a.kind === n && canDoNow(a)) && (
                   <span className="nav-count">
                     {
@@ -2712,28 +2999,10 @@ function App() {
             </button>
           );
         })}
-        {customGroups.map((group) => {
-          const readyCount = activities.filter(
-            (activity) =>
-              group.kinds.includes(activity.kind) && canDoNow(activity),
-          ).length;
-          return (
-            <button
-              key={group.id}
-              className={`nav ${page === `group-${group.id}` ? "active" : ""}`}
-              onClick={() => setPage(`group-${group.id}`)}
-            >
-              <Layers size={17} />
-              <span className="custom-group-nav-name">{group.name}</span>
-              {progress.settings.showAvailabilityIndicator && readyCount > 0 && (
-                <span className="nav-count">{readyCount}</span>
-              )}
-            </button>
-          );
-        })}
-        {visibleDailies.length === 0 && (
+        {visibleDailies.length === 0 &&
+          !visibleSidebarEntries.some((entry) => entry.startsWith("group:")) && (
           <div className="sidebar-empty">All dailies are hidden.</div>
-        )}
+          )}
         <button
           type="button"
           className="manage-dailies"
@@ -2758,7 +3027,7 @@ function App() {
               <header>
                 <div>
                   <h2 id="sidebar-modal-title">Customize sidebar</h2>
-                  <p>Choose which dailies appear in the sidebar.</p>
+                  <p>Drag dailies and groups to arrange the sidebar. Toggle daily visibility.</p>
                 </div>
                 <button
                   type="button"
@@ -2768,39 +3037,86 @@ function App() {
                   <X size={17} />
                 </button>
               </header>
+              <h3 className="sidebar-order-title">Sidebar order</h3>
               <div className="sidebar-daily-options">
-                {(progress.settings.sidebarOrder ?? kinds).map((k) => (
-                  <div
-                    key={k}
-                    className={`daily-order-row ${draggingKind === k ? "dragging" : ""}`}
-                    draggable
-                    onDragStart={(e) => {
-                      setDraggingKind(k);
-                      e.dataTransfer.effectAllowed = "move";
-                      e.dataTransfer.setData("text/plain", k);
-                    }}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      const dragged = e.dataTransfer.getData("text/plain") as Kind;
-                      if (dragged) reorderDaily(dragged, k);
-                    }}
-                    onDragEnd={() => setDraggingKind(null)}
-                  >
-                    <GripVertical size={15} aria-hidden="true" />
-                    <label className="switch-row">
-                      <span>{labels[k]}</span>
-                      <input
-                        type="checkbox"
-                        checked={progress.settings.sidebarDailies[k] !== false}
-                        onChange={(e) => setDailyVisible(k, e.target.checked)}
-                      />
-                    </label>
-                  </div>
-                ))}
+                {sidebarOrder.map((entry) => {
+                  const kind = entry.startsWith("kind:")
+                    ? (entry.slice(5) as Kind)
+                    : null;
+                  const group = entry.startsWith("group:")
+                    ? customGroups.find(
+                        (item) => groupEntryKey(item.id) === entry,
+                      )
+                    : null;
+                  if (!kind && !group) return null;
+                  return (
+                    <div
+                      key={entry}
+                      ref={(node) => {
+                        if (node)
+                          reorderElements.current.set(`entry:${entry}`, node);
+                        else reorderElements.current.delete(`entry:${entry}`);
+                      }}
+                      className={`sidebar-order-entry ${draggingEntry === entry ? "dragging" : ""}`}
+                      aria-grabbed={draggingEntry === entry}
+                      {...sidebarEntryDragProps(entry)}
+                    >
+                      <GripVertical size={15} aria-hidden="true" />
+                      {kind ? (
+                        <label className="switch-row">
+                          <span>{labels[kind]}</span>
+                          <input
+                            type="checkbox"
+                            checked={progress.settings.sidebarDailies[kind] !== false}
+                            onChange={(e) =>
+                              setDailyVisible(kind, e.target.checked)
+                            }
+                          />
+                        </label>
+                      ) : (
+                        <>
+                          <div className="sidebar-order-group-copy">
+                            <strong>{group!.name}</strong>
+                            <div className="custom-group-badges">
+                              {group!.kinds.map((groupKind) => (
+                                <span key={groupKind}>{labels[groupKind]}</span>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="custom-group-actions">
+                            <button
+                              type="button"
+                              className="custom-group-edit"
+                              title={`Edit ${group!.name}`}
+                              aria-label={`Edit ${group!.name}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                editCustomGroup(group!);
+                              }}
+                            >
+                              <Pencil size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              className="custom-group-delete"
+                              title={`Delete ${group!.name}`}
+                              aria-label={`Delete ${group!.name}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                deleteCustomGroup(group!);
+                              }}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
               <section className="custom-group-manager">
-                <h3>Custom groups</h3>
+                <h3>{groupDraft?.id ? "Edit custom group" : "Custom groups"}</h3>
                 <button
                   type="button"
                   className="custom-group-add"
@@ -2822,6 +3138,62 @@ function App() {
                         placeholder="e.g. Kanto Run"
                       />
                     </label>
+                    {groupDraft.kinds.length > 0 && (
+                      <div className="custom-group-kind-order-section">
+                        <span>Order in group (drag to reorder)</span>
+                        <div className="custom-group-kind-order">
+                          {groupDraft.kinds.map((kind) => (
+                            <div
+                              key={kind}
+                              ref={(node) => {
+                                const key = `group-kind:${kind}`;
+                                if (node) reorderElements.current.set(key, node);
+                                else reorderElements.current.delete(key);
+                              }}
+                              className={`custom-group-kind-order-row ${draggingGroupKind === kind ? "dragging" : ""}`}
+                              draggable
+                              onDragStart={(e) => {
+                                draggedGroupKindRef.current = kind;
+                                setDraggingGroupKind(kind);
+                                e.dataTransfer.effectAllowed = "move";
+                                e.dataTransfer.setData("text/plain", kind);
+                              }}
+                              onDragOver={(e) => {
+                                e.preventDefault();
+                                const dragged = draggedGroupKindRef.current;
+                                if (dragged) {
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  reorderGroupDraftKind(
+                                    dragged,
+                                    kind,
+                                    e.clientY > rect.top + rect.height / 2,
+                                  );
+                                }
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                const dragged = draggedGroupKindRef.current;
+                                if (dragged) {
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  reorderGroupDraftKind(
+                                    dragged,
+                                    kind,
+                                    e.clientY > rect.top + rect.height / 2,
+                                  );
+                                }
+                              }}
+                              onDragEnd={() => {
+                                draggedGroupKindRef.current = null;
+                                setDraggingGroupKind(null);
+                              }}
+                            >
+                              <GripVertical size={13} aria-hidden="true" />
+                              <span>{labels[kind]}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                     <div className="custom-group-kind-options">
                       {kinds.map((kind) => (
                         <label key={kind}>
@@ -2847,7 +3219,7 @@ function App() {
                         onClick={saveCustomGroup}
                         disabled={!groupDraft.name.trim() || groupDraft.kinds.length === 0}
                       >
-                        Save group
+                        {groupDraft.id ? "Save changes" : "Save group"}
                       </button>
                       <button type="button" onClick={() => setGroupDraft(null)}>
                         Cancel
@@ -2855,29 +3227,6 @@ function App() {
                     </div>
                   </div>
                 )}
-                <div className="custom-group-list">
-                  {customGroups.map((group) => (
-                    <article className="custom-group-row" key={group.id}>
-                      <div>
-                        <strong>{group.name}</strong>
-                        <div className="custom-group-badges">
-                          {group.kinds.map((kind) => (
-                            <span key={kind}>{labels[kind]}</span>
-                          ))}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="custom-group-delete"
-                        title={`Delete ${group.name}`}
-                        aria-label={`Delete ${group.name}`}
-                        onClick={() => deleteCustomGroup(group)}
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </article>
-                  ))}
-                </div>
               </section>
             </section>
           </div>
