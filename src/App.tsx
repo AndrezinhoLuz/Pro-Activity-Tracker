@@ -854,13 +854,11 @@ function MiniBugDetails() {
       </div>
     </>
   );
-}
-function DiggingInfo() {
+}function DiggingInfo() {
   return (
     <section className="mushroom-info">
       <div>
         <div className="eyebrow">DIGGING REQUIREMENTS</div>
-        <h2>Before you dig</h2>
         <p>3rd regional badge; dig or shovel; happiness ≥150</p>
       </div>
     </section>
@@ -3345,8 +3343,7 @@ function App() {
                   )}
                 </div>
               </div>
-              {(page === "dashboard" ||
-                page === "boss" ||
+              {(page === "boss" ||
                 activeCustomGroup?.kinds.includes("boss")) && (
                 <WeeklyBossTracker count={weeklyBossCount} now={now} />
               )}
