@@ -854,7 +854,92 @@ function MiniBugDetails() {
       </div>
     </>
   );
-}function DiggingInfo() {
+}
+function MiniActivityDetails({
+  activity,
+  celadonDay,
+  newsDay,
+}: {
+  activity: Activity;
+  celadonDay: number;
+  newsDay: number;
+}) {
+  const loot = drops[activity.id];
+  const site = excavationSites.find((entry) => entry.id === activity.id);
+  const boss = activity.bossId
+    ? bossData.find((entry) => entry.id === activity.bossId)
+    : undefined;
+  const hasRewardDetails = !!loot || !!site || !!boss || activity.kind === "pokestops" || activity.kind === "celadon" || activity.kind === "news";
+  return (
+    <div className="mini-activity-details">
+      {!hasRewardDetails && <span className="mini-reward-summary">{formatTmName(activity.reward)}</span>}
+      {activity.kind === "celadon" && (
+        <div className="mini-activity-loot">
+          <strong>Day {celadonDay} rewards</strong>
+          <small>{celadonQuantities[celadonDay - 1]}</small>
+          {celadonDay === 7 ? (
+            <>
+              <div className="mini-choice-reward-label">Guaranteed</div>
+              <ItemTiles items={[celadonRewards[6][0]]} />
+              <div className="mini-choice-reward-label">Choose one</div>
+              <ItemTiles items={celadonRewards[6].slice(1)} />
+            </>
+          ) : (
+            <ItemTiles items={celadonRewards[celadonDay - 1]} />
+          )}
+        </div>
+      )}
+      {activity.kind === "news" && (
+        <div className="mini-activity-loot">
+          <strong>Day {newsDay} rewards</strong>
+          {newsRewards[newsDay - 1].map((reward, index) => (
+            <NewsRewardLine reward={reward} key={`${newsDay}-${index}`} />
+          ))}
+        </div>
+      )}
+      {loot && (
+        <div className="mini-activity-loot">
+          <strong>Possible items</strong>
+          <ItemTiles items={loot.items} quantities={loot.itemQuantities} />
+          {loot.pokemon.length > 0 && (
+            <>
+              <strong>Possible Pokémon</strong>
+              <SpeciesTiles names={loot.pokemon} membersOnly details={loot.pokemonDetails} />
+            </>
+          )}
+        </div>
+      )}
+      {activity.kind === "pokestops" && (
+        <div className="mini-activity-loot">
+          <strong>Possible items</strong>
+          <ItemTiles items={pokestopItems} quantities={pokestopItemQuantities} />
+        </div>
+      )}
+      {site && (
+        <div className="mini-activity-loot">
+          <strong>Items</strong>
+          <ExcavationItemTiles items={site.items} />
+          <strong>Pokémon</strong>
+          <SpeciesTiles names={site.pokemon} />
+          {site.shinyPokemon.length > 0 && (
+            <>
+              <strong>Shiny Pokémon</strong>
+              <SpeciesTiles names={site.shinyPokemon} />
+            </>
+          )}
+          {site.shinyItems.length > 0 && (
+            <>
+              <strong>Shiny items</strong>
+              <ItemTiles items={site.shinyItems} />
+            </>
+          )}
+        </div>
+      )}
+      {boss && <BossRewardDetails boss={boss} expanded />}
+    </div>
+  );
+}
+function DiggingInfo() {
   return (
     <section className="mushroom-info">
       <div>
@@ -1084,12 +1169,16 @@ function ActivityCard({
   onUnmark,
   onWiki,
   onNavigationWiki,
+  showExpand = false,
+  expanded = false,
+  onToggleExpand,
+  expandedDetails,
 }: any) {
   const site = excavationSites.find((x) => x.id === a.id);
   const loot = drops[a.id];
   const boss = a.bossId ? bossData.find((x) => x.id === a.bossId) : undefined;
   return (
-    <article className="card">
+    <article className={`card${expanded ? " group-card-expanded" : ""}`}>
       <div className="card-main">
         <span className={`status-dot ${state}`} />
         <div className="card-text">
@@ -1098,6 +1187,18 @@ function ActivityCard({
             <button onClick={onWiki}>
               {a.name} <span>↗</span>
             </button>
+            {showExpand && (
+              <button
+                type="button"
+                className="group-card-expand"
+                aria-expanded={expanded}
+                aria-label={expanded ? `Hide ${a.name} details` : `Show ${a.name} details`}
+                title={expanded ? "Hide details" : "Show details"}
+                onClick={onToggleExpand}
+              >
+                {expanded ? "−" : "+"}
+              </button>
+            )}
             {state !== "available" && (
               <span className={`pill ${state}`}>
                 {state === "cooldown" ? "COOLDOWN" : "EDIT TIMING"}
@@ -1124,7 +1225,7 @@ function ActivityCard({
           )}
           {a.note && <div className="note-hint">{a.note}</div>}
           {(loot || site || a.kind === "pokestops") && (
-            <details className="drop-info">
+            <details className="drop-info" open={expanded}>
               <summary>Items and Pokemon that can drop</summary>
               <div className="drop-copy">
                 {loot && (
@@ -1198,8 +1299,8 @@ function ActivityCard({
           )}
           {boss && (
             <>
-              <BossStrategyDetails bossId={boss.id} />
-              <BossRewardDetails boss={boss} />
+              <BossStrategyDetails bossId={boss.id} expanded={expanded} />
+              <BossRewardDetails boss={boss} expanded={expanded} />
             </>
           )}
         </div>
@@ -1228,15 +1329,20 @@ function ActivityCard({
           )}
         </div>
       </div>
+      {expandedDetails && (
+        <div className="group-card-expanded-details">{expandedDetails}</div>
+      )}
     </article>
   );
 }
 function BossStrategyDetails({
   bossId,
   compact = false,
+  expanded = false,
 }: {
   bossId: string;
   compact?: boolean;
+  expanded?: boolean;
 }) {
   const strategy = bossStrategies[bossId];
   if (!strategy) return null;
@@ -1250,7 +1356,7 @@ function BossStrategyDetails({
       </div>
     );
   return (
-    <details className="boss-strategy">
+    <details className="boss-strategy" open={expanded}>
       <summary>
         <span
           className={`boss-strategy-label${isBanette ? " boss-strategy-label--banette" : ""}`}
@@ -1348,7 +1454,13 @@ function BossPortrait({ boss }: { boss: (typeof bossData)[number] }) {
     </span>
   );
 }
-function BossRewardDetails({ boss }: { boss: (typeof bossData)[number] }) {
+function BossRewardDetails({
+  boss,
+  expanded = false,
+}: {
+  boss: (typeof bossData)[number];
+  expanded?: boolean;
+}) {
   const items = new Map<
     string,
     { name: string; details: Map<string, Set<string>> }
@@ -1468,7 +1580,7 @@ function BossRewardDetails({ boss }: { boss: (typeof bossData)[number] }) {
     </ul>
   );
   return (
-    <details className="drop-info boss-drop-info">
+    <details className="drop-info boss-drop-info" open={expanded}>
       <summary>All rewards by difficulty</summary>
       <div className="drop-copy">
         <table className="boss-reward-table">
@@ -1905,7 +2017,8 @@ function App() {
     [groupDraft, setGroupDraft] = useState<{ id?: string; name: string; kinds: Kind[] } | null>(null),
     [draggingEntry, setDraggingEntry] = useState<string | null>(null),
     [draggingGroupKind, setDraggingGroupKind] = useState<Kind | null>(null),
-    [expandedMiniBugId, setExpandedMiniBugId] = useState<string | null>(null),
+    [expandedGroupCardId, setExpandedGroupCardId] = useState<string | null>(null),
+    [expandedMiniTaskId, setExpandedMiniTaskId] = useState<string | null>(null),
     [sidebarOrderPreview, setSidebarOrderPreview] = useState<string[] | null>(null),
     [showResetConfirm, setShowResetConfirm] = useState(false);
   useEffect(() => {
@@ -2464,23 +2577,71 @@ function App() {
   useEffect(() => {
     activities.forEach(markNotif);
   }, [now]);
-  const activityCard = (a: Activity) => (
-    <ActivityCard
-      key={a.id}
-      a={a}
-      state={status(a)}
-      remaining={remaining(a)}
-      doneAt={
-        progress.records[a.id]?.doneAt && remaining(a) !== 0
-          ? progress.records[a.id]?.doneAt
-          : undefined
-      }
-      onMark={() => mark(a)}
-      onUnmark={() => unmark(a)}
-      onWiki={() => window.desktop?.open(a.wiki)}
-      onNavigationWiki={() => window.desktop?.open(navigationDevicesWiki)}
-    />
-  );
+  const activityCard = (a: Activity) => {
+    const expanded = !!activeCustomGroup && expandedGroupCardId === a.id;
+    let expandedDetails: React.ReactNode = null;
+    if (expanded) {
+      if (a.kind === "celadon")
+        expandedDetails = (
+          <CyclePanel
+            title="Celadon Daily"
+            day={progress.celadonDay}
+            rewards={celadonRewards[progress.celadonDay - 1]}
+            quantity={celadonQuantities[progress.celadonDay - 1]}
+            choiceReward={progress.celadonDay === 7 ? celadonRewards[6].slice(1) : null}
+            streak={progress.celadonStreak}
+            task={progress.celadonTask}
+            species={celadonSpecies}
+            onTask={(value: string) => setProgress((p) => ({ ...p, celadonTask: value }))}
+            onDayChange={(day: number) => setProgress((p) => ({ ...p, celadonDay: day }))}
+            onComplete={() => mark(a)}
+            extra="Every 25th task: Trainer Tower Pass. Requested Pokemon must be freshly caught."
+          />
+        );
+      else if (a.kind === "news")
+        expandedDetails = (
+          <CyclePanel
+            title="News Press"
+            day={progress.newsDay}
+            rewards={newsRewards[progress.newsDay - 1]}
+            streak={progress.newsStreak}
+            task={progress.newsTask}
+            species={progress.newsDay <= 5 ? newsCommonSpecies : newsRareSpecies}
+            speciesNote={progress.newsDay <= 5 ? "Eligible request pool: Days 1-5" : "Eligible request pool: Days 6-7"}
+            onTask={(value: string) => setProgress((p) => ({ ...p, newsTask: value }))}
+            onDayChange={(day: number) => setProgress((p) => ({ ...p, newsDay: day }))}
+            onComplete={() => mark(a)}
+            extra="Submit an OT Pokemon caught after the request. Resets at 00:00 GMT. Shiny doubles rewards. Every 25 requests: 48-hour Safari Pass."
+          />
+        );
+      else if (a.kind === "bug") expandedDetails = <BugRewards />;
+      else if (a.kind === "mushrooms") expandedDetails = <MushroomInfo />;
+      else if (a.kind === "digging") expandedDetails = <DiggingInfo />;
+    }
+    return (
+      <ActivityCard
+        key={a.id}
+        a={a}
+        state={status(a)}
+        remaining={remaining(a)}
+        doneAt={
+          progress.records[a.id]?.doneAt && remaining(a) !== 0
+            ? progress.records[a.id]?.doneAt
+            : undefined
+        }
+        onMark={() => mark(a)}
+        onUnmark={() => unmark(a)}
+        onWiki={() => window.desktop?.open(a.wiki)}
+        onNavigationWiki={() => window.desktop?.open(navigationDevicesWiki)}
+        showExpand={!!activeCustomGroup}
+        expanded={expanded}
+        onToggleExpand={() =>
+          setExpandedGroupCardId(expanded ? null : a.id)
+        }
+        expandedDetails={expandedDetails}
+      />
+    );
+  };
   const markBatch = (items: Activity[], description: string) => {
     const readyItems = items.filter((a) => status(a) === "available");
     const skipped = items.length - readyItems.length;
@@ -2681,7 +2842,7 @@ function App() {
       : [];
   const renderMiniActivity = (a: Activity) => {
     const rem = remaining(a),
-      bugInfoExpanded = a.kind === "bug" && expandedMiniBugId === a.id,
+      taskInfoExpanded = expandedMiniTaskId === a.id,
       done = !!progress.records[a.id]?.doneAt && rem !== null && rem > 0,
       state = done
         ? "done"
@@ -2697,19 +2858,19 @@ function App() {
           <div className="mini-row-heading">
             <strong>{a.name}</strong>
             <span className="mini-region-badge">{a.region}</span>
-            {a.kind === "bug" && (
+            {(miniDaily?.groupId || a.kind === "bug") && (
               <button
                 type="button"
                 className="mini-bug-card-expand"
-                aria-expanded={bugInfoExpanded}
-                aria-label={bugInfoExpanded ? "Hide contest details" : "Show contest details"}
-                title={bugInfoExpanded ? "Hide details" : "Show details"}
+                aria-expanded={taskInfoExpanded}
+                aria-label={taskInfoExpanded ? "Hide task details" : "Show task details"}
+                title={taskInfoExpanded ? "Hide details" : "Show details"}
                 onClick={(event) => {
                   event.stopPropagation();
-                  setExpandedMiniBugId(bugInfoExpanded ? null : a.id);
+                  setExpandedMiniTaskId(taskInfoExpanded ? null : a.id);
                 }}
               >
-                {bugInfoExpanded ? "−" : "+"}
+                {taskInfoExpanded ? "−" : "+"}
               </button>
             )}
           </div>
@@ -2740,9 +2901,17 @@ function App() {
             <span>{done ? "Undo" : "Mark as done"}</span>
           </button>
         </div>
-        {a.kind === "bug" && bugInfoExpanded && (
+        {taskInfoExpanded && (
           <div className="mini-bug-card-details">
-            <MiniBugDetails />
+            {a.kind === "bug" ? (
+              <MiniBugDetails />
+            ) : (
+              <MiniActivityDetails
+                activity={a}
+                celadonDay={progress.celadonDay}
+                newsDay={progress.newsDay}
+              />
+            )}
           </div>
         )}
       </article>

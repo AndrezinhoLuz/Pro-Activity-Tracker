@@ -230,6 +230,28 @@ body[data-theme=light] .mini-boss-strategy--banette{background:color-mix(in srgb
 .mini-bug-card-expand{flex:none;width:20px;height:20px;display:grid;place-items:center;padding:0;border:1px solid #354453;border-radius:5px;background:#17212c;color:var(--accent);font-size:15px;font-weight:700;line-height:1;cursor:pointer}
 .mini-bug-card-expand:hover{background:color-mix(in srgb,var(--accent) 16%,#17212c)}
 .mini-bug-card-details{grid-column:1/-1;min-width:0;margin-top:3px;padding-top:7px;border-top:1px solid #293943;animation:miniBugDetailsIn 160ms ease-out}
+.mini-activity-details{display:grid;gap:8px;min-width:0;max-width:100%;overflow-x:auto;color:#c5d0dc;font-size:9px}
+.mini-activity-facts{display:grid;gap:5px}
+.mini-activity-facts>div{display:grid;grid-template-columns:78px minmax(0,1fr);gap:6px;align-items:start}
+.mini-activity-facts strong,.mini-activity-loot>strong{color:#8fa1b4;font-size:8px;text-transform:uppercase;letter-spacing:.4px}
+.mini-activity-facts span,.mini-activity-loot>span{min-width:0;overflow-wrap:anywhere;line-height:1.4}
+.mini-activity-loot{display:grid;gap:5px;min-width:0;padding-top:6px;border-top:1px solid #293943}
+.mini-activity-details>.mini-activity-loot:first-child{padding-top:0;border-top:0}
+.mini-reward-row{display:grid;gap:3px;padding:5px;border:1px solid #263441;border-radius:5px;background:#111a24}
+.mini-reward-row b{color:#dbe5ef;font-size:8px}
+.mini-reward-row span{color:#aebdcb;font-size:8px;line-height:1.4;overflow-wrap:anywhere}
+.mini-activity-loot .loot-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.mini-activity-loot .loot-chip{min-width:0;padding:4px;font-size:8px}
+.mini-activity-loot .pokemon-image,.mini-activity-loot .item-image{width:20px;height:20px}
+.mini-activity-details .boss-drop-info{max-width:100%;margin-top:0}
+.mini-activity-details .boss-drop-info[open]>summary{display:none}
+.mini-reward-summary{display:block;color:#c5d0dc;line-height:1.4;overflow-wrap:anywhere}
+.mini-activity-loot>small{color:#8796a9;font-size:8px;line-height:1.4}
+body[data-theme=light] .mini-activity-details{color:#334155}
+body[data-theme=light] .mini-activity-facts strong,body[data-theme=light] .mini-activity-loot>strong{color:#65758a}
+body[data-theme=light] .mini-activity-loot{border-color:#d6dfe8}
+body[data-theme=light] .mini-reward-row{background:#fff;border-color:#d6dfe8}
+body[data-theme=light] .mini-reward-row b,body[data-theme=light] .mini-reward-row span{color:#334155}
 @keyframes miniBugDetailsIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
 body[data-theme=light] .mini-bug-card-expand{background:#fff;border-color:#d6dfe8}
 body[data-theme=light] .mini-bug-card-details{border-color:#d6dfe8}
@@ -360,3 +382,10 @@ body[data-theme=light] .custom-group-name,body[data-theme=light] .custom-group-k
 body[data-theme=light] .custom-group-name input{background:#fff;color:#243244;border-color:#ccd7e2}
 body[data-theme=light] .custom-group-row{background:#fff;border-color:#d6dfe8}
 body[data-theme=light] .custom-group-badges span{background:#edf2f5;color:#526174}
+.group-card-expand{width:26px;height:26px;display:grid;place-items:center;flex:none;margin-left:2px;padding:0;border:1px solid #304252!important;border-radius:6px;background:#121c26!important;color:var(--accent)!important;font:700 16px/1 'DM Sans'!important;cursor:pointer}
+.group-card-expand:hover{background:color-mix(in srgb,var(--accent) 15%,#121c26)!important;border-color:var(--accent)!important}
+.group-card-expanded-details{margin-top:12px;padding-top:10px;border-top:1px solid #263442}
+.group-card-expanded details>summary{display:none}
+.group-card-expanded .drop-info{max-width:100%}
+body[data-theme=light] .group-card-expand{background:#fff!important;border-color:#d6dfe8!important}
+body[data-theme=light] .group-card-expanded-details{border-color:#d6dfe8}
