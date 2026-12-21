@@ -1,6 +1,6 @@
 {
   "name": "pro-activity-tracker",
-  "version": "1.1.6",
+  "version": "1.1.7",
   "private": true,
   "description": "Offline PRO activity tracker",
   "main": "dist-electron/main.js",
@@ -12,10 +12,13 @@
     "publish:release": "node scripts/release.js --publish-existing"
   },
   "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
     "electron-updater": "^6.8.11",
+    "fuse.js": "^7.5.0",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "tesseract.js": "^7.0.0",
     "update-electron-app": "^3.3.0"
   },
   "devDependencies": {
