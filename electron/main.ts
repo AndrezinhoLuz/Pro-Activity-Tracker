@@ -1,4 +1,4 @@
-import {app,BrowserWindow,Tray,Menu,ipcMain,Notification,globalShortcut,shell,nativeImage,dialog} from 'electron';
+import {app,BrowserWindow,Tray,Menu,ipcMain,Notification,globalShortcut,shell,nativeImage,dialog,desktopCapturer} from 'electron';
 import {autoUpdater} from 'electron-updater';
 import './data-sync';
 import './github-updates';

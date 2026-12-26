@@ -71,6 +71,7 @@ export const bossStrategies:Record<string,BossStrategy>={
   sage:{label:'DEFAULT',approach:'Default strategy.',usesDefault:true},
   saphirr:{label:'DEFAULT + Fire',approach:'Default strategy + one Fire Pokémon in place of the second sweeper.',usesDefault:true,notes:['A Fire Pokémon is listed as an additional team requirement.']},
   sharyandshaui:{label:'DEFAULT',approach:'Default strategy.',usesDefault:true},
+  shieon:{label:'DEFAULT',approach:'Default strategy.',usesDefault:true},
   spectify:{label:'Banette + DEFAULT',approach:'Mega Banette + default strategy.',usesDefault:true},
   steven:{label:'Custom team',approach:'Steven strategy.',team:['Use Klefki, Shuckle, Golduck, Ninjask, Slowbro, and one additional Steel Pokémon. Steven requires two Steel Pokémon.','Start with Reflect and Spikes until it faints.','Switch to Shuckle and use Flash until it faints; then use Golduck to Flash until it faints.','Slowbro:Mega Evolve, use Iron Defense three times and Calm Mind six times. Use Slack Off when below 70% HP, then use Surf against the opposing team.']},
   terminator:{label:'DEFAULT',approach:'Default strategy.',usesDefault:true},

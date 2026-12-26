@@ -40,6 +40,7 @@
     "Weakness Policy": "./images/new-photos/Weakness_Policy.png",
     "Black Belt": "./images/new-photos/Black_Belt.png",
     "Mini MS Medallion": "./images/new-photos/Mini_MS_Medalion.png",
+    "Mini MS Medalion": "./images/new-photos/Mini_MS_Medalion.png",
     "TZ Clothes": "./images/new-photos/TZ_Clothes.png",
     "Rare Candy": "./images/new-photos/Rarecandy250.png",
     "Reroll Ticket": "./images/new-photos/Reroll_Ticket.png",
@@ -818,6 +819,8 @@
     "Steel": "./images/new-photos/TM-Steel.png"
   },
   "bosses": {
+    "christmaschris": "./images/new-photos/Christmas_Chris_Inside_House.png",
+    "shieon": "./images/new-photos/Shieon_Boss.png",
     "ashwestbrook": "./images/new-photos/250px-Ash_Westbrook_boss_NPC.png",
     "battlebot": "./images/new-photos/250px-BattleBot_boss_NPC.png",
     "brock": "./images/new-photos/250px-Brock_boss_NPC.png",

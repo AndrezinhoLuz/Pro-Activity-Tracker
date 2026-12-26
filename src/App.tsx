@@ -61,7 +61,14 @@ import {
   setSidebarDailyVisibility,
 } from "./data/sidebarVisibility";
 import packageInfo from "../package.json";
-import type { Activity, BossTier, Kind, Progress, Settings } from "./types";
+import type {
+  Activity,
+  BossTier,
+  Kind,
+  Progress,
+  Settings,
+  XmasDailyProgress,
+} from "./types";
 type CustomGroup = NonNullable<Settings["customGroups"]>[number];
 const kinds: Kind[] = [
   "digging",
@@ -98,6 +105,7 @@ function normalizeCustomGroups(saved: unknown): CustomGroup[] {
 function normalizeSidebarOrder(saved: unknown, groups: CustomGroup[]) {
   const keys = [
     ...kinds.map(kindEntryKey),
+    "xmas",
     ...groups.map((group) => groupEntryKey(group.id)),
   ];
   const normalized = Array.isArray(saved)
@@ -124,6 +132,7 @@ const labels: Record<string, string> = {
   news: "News Press",
   loveisland: "Love Island",
   boss: "Boss",
+  xmas: "Xmas Daily",
   settings: "Settings",
 };
 const icons: Record<string, any> = {
@@ -137,6 +146,7 @@ const icons: Record<string, any> = {
   news: Newspaper,
   loveisland: Sparkles,
   boss: ActivityIcon,
+  xmas: Sparkles,
   settings: SettingsIcon,
 };
 const bossTierNames: Record<BossTier, string[]> = {
@@ -333,6 +343,7 @@ const defaults: Settings = {
   },
   startWithWindows: false,
   showAvailabilityIndicator: true,
+  xmasDailyVisible: true,
   sidebarDailies: {
     digging: true,
     excavation: true,
@@ -344,11 +355,13 @@ const defaults: Settings = {
     loveisland: true,
     boss: true,
   },
-  sidebarOrder: kinds.map(kindEntryKey),
+  sidebarOrder: [...kinds.map(kindEntryKey), "xmas"],
   customGroups: [],
   shortcut: "",
   updateFeedUrl: "",
   backgroundImage: "",
+  xmasSeasonStart: "12-01",
+  xmasSeasonEnd: "01-31",
   mini: {
     width: 420,
     height: 460,
@@ -358,6 +371,17 @@ const defaults: Settings = {
     selectedRegion: "All regions",
     alwaysOnTop: true,
   },
+};
+const blankXmasDaily: XmasDailyProgress = {
+  chrisWins: 0,
+  chrisRewardStage: 1,
+  undergroundAttempts: [],
+  hunt: {
+    found: [],
+    hintCounts: {},
+    selectedClues: {},
+  },
+  guardianKaguyaDefeated: false,
 };
 const blank: Progress = {
   records: {},
@@ -370,6 +394,7 @@ const blank: Progress = {
   newsStreak: 0,
   newsDay: 1,
   weeklyBosses: { week: utcWeekKey(Date.now()), defeated: [] },
+  xmasDaily: blankXmasDaily,
   settings: defaults,
 };
 const migratedRecordIds: Record<string, string> = {
@@ -380,6 +405,143 @@ const migratedRecordIds: Record<string, string> = {
 };
 const nextCycleDay = (day: number) => (day % 7) + 1;
 const previousCycleDay = (day: number) => ((day + 5) % 7) + 1;
+const xmasSpecies = ["Eevee", "Litwick", "Pikachu", "Riolu"] as const;
+const xmasClues = [
+  ["An Area with 3 Long Bridges", "Evergreen Valley"],
+  ["An Area with a Bridge and a Hole with a Ladder", "Crystal Cave"],
+  ["An Area with LOTS of Waterfalls", "Pozen Cave"],
+  ["An Area that is cold with A Waterfall you can swim at", "Frozen Path"],
+  ["An Area Around Houses and Shops", "Evergreen Village"],
+  ["An Area with a Boat and People coming and going", "Evergreen Shore"],
+] as const;
+const christmasChrisRewards = [
+  "Rare Candy x1-3",
+  "Revival Herb x10",
+  "Green Candycane x15",
+  "Sitrus Berry x30",
+  "Power Herb x10",
+  "Mental Herb x10",
+  "Lum Berry x30",
+  "Red Candycane x15",
+  "Pokeball x50",
+  "PP Up x15",
+  "Air Balloon x10",
+  "Ultra Ball x30",
+  "Passho Berry x20",
+  "Super Repel x40",
+  "Focus Sash x30",
+  "Ice Stone x1",
+  "Max Repel x30",
+  "Mini MS Medalion x1",
+  "Master Ball x1",
+  "Shuca Berry x20",
+  "Yache Berry x20",
+  "Safari-Pass x1",
+  "Nature Reroll Ticket x1",
+  "Angel Halo Ring x1",
+] as const;
+const validMonthDay = (value: unknown): value is string => {
+  if (typeof value !== "string" || !/^\d{2}-\d{2}$/.test(value)) return false;
+  const [month, day] = value.split("-").map(Number);
+  const maxDay = new Date(Date.UTC(2000, month, 0)).getUTCDate();
+  return month >= 1 && month <= 12 && day >= 1 && day <= maxDay;
+};
+function isXmasSeason(now: number, start: string, end: string) {
+  if (!validMonthDay(start) || !validMonthDay(end)) return false;
+  const current = (new Date(now).getMonth() + 1) * 100 + new Date(now).getDate();
+  const startValue = Number(start.replace("-", ""));
+  const endValue = Number(end.replace("-", ""));
+  return startValue <= endValue
+    ? current >= startValue && current <= endValue
+    : current >= startValue || current <= endValue;
+}
+function currentDailyResetStart(now: number, time: string) {
+  if (!/^\d{2}:\d{2}$/.test(time)) return new Date(now).setHours(0, 0, 0, 0);
+  const [hours, minutes] = time.split(":").map(Number);
+  const start = new Date(now);
+  start.setHours(hours, minutes, 0, 0);
+  if (start.getTime() > now) start.setDate(start.getDate() - 1);
+  return start.getTime();
+}
+function normalizeXmasDaily(saved: unknown): XmasDailyProgress {
+  if (!saved || typeof saved !== "object")
+    return {
+      ...blankXmasDaily,
+      undergroundAttempts: [],
+      hunt: {
+        ...blankXmasDaily.hunt,
+        found: [],
+        hintCounts: {},
+        selectedClues: {},
+      },
+    };
+  const value = saved as Partial<XmasDailyProgress>;
+  const chrisWins =
+    Number.isInteger(value.chrisWins) && Number(value.chrisWins) >= 0
+      ? Number(value.chrisWins)
+      : 0;
+  const attempts = Array.isArray(value.undergroundAttempts)
+    ? value.undergroundAttempts
+        .filter(
+          (attempt) =>
+          !!attempt &&
+          typeof attempt.id === "string" &&
+          Number.isFinite(attempt.at) &&
+          Number.isInteger(attempt.wins) &&
+          attempt.wins >= 0 &&
+          attempt.wins <= 10,
+        )
+        .map(({ id, at, wins }) => ({ id, at, wins }))
+    : [];
+  const hunt = value.hunt && typeof value.hunt === "object" ? value.hunt : blankXmasDaily.hunt;
+  const hintCounts = Object.fromEntries(
+    Object.entries(hunt.hintCounts ?? {}).filter(
+      ([name, count]) =>
+        xmasSpecies.includes(name as (typeof xmasSpecies)[number]) &&
+        Number.isInteger(count) &&
+        Number(count) >= 0,
+    ),
+  ) as Record<string, number>;
+  const selectedClues = Object.fromEntries(
+    Object.entries(hunt.selectedClues ?? {}).filter(
+      ([name, clue]) =>
+        xmasSpecies.includes(name as (typeof xmasSpecies)[number]) &&
+        xmasClues.some(([description]) => description === clue),
+    ),
+  ) as Record<string, string>;
+  const chrisRewardStage =
+    Number.isInteger(value.chrisRewardStage) &&
+    Number(value.chrisRewardStage) >= 1 &&
+    Number(value.chrisRewardStage) <= christmasChrisRewards.length + 1
+      ? Number(value.chrisRewardStage)
+      : Math.min(chrisWins + 1, christmasChrisRewards.length + 1);
+  return {
+    ...blankXmasDaily,
+    chrisDoneAt: Number.isFinite(value.chrisDoneAt) ? value.chrisDoneAt : undefined,
+    chrisWins,
+    chrisRewardStage,
+    chrisLastRewardStage:
+      Number.isInteger(value.chrisLastRewardStage) &&
+      Number(value.chrisLastRewardStage) >= 1 &&
+      Number(value.chrisLastRewardStage) <= christmasChrisRewards.length + 1
+        ? Number(value.chrisLastRewardStage)
+        : undefined,
+    undergroundAttempts: attempts,
+    hunt: {
+      challengeId: typeof hunt.challengeId === "string" ? hunt.challengeId : undefined,
+      acceptedAt: Number.isFinite(hunt.acceptedAt) ? hunt.acceptedAt : undefined,
+      found: Array.isArray(hunt.found)
+        ? [...new Set(hunt.found.filter((name): name is string =>
+            xmasSpecies.includes(name as (typeof xmasSpecies)[number]),
+          ))]
+        : [],
+      hintCounts,
+      selectedClues,
+    },
+    shieonDoneAt: Number.isFinite(value.shieonDoneAt) ? value.shieonDoneAt : undefined,
+    guardianKaguyaDefeated: value.guardianKaguyaDefeated === true,
+  };
+}
 function moveBeforeOrAfter<T>(
   items: T[],
   dragged: T,
@@ -477,12 +639,19 @@ function mergeProgress(p: any): Progress {
       ),
       sidebarOrder,
       customGroups,
+      xmasSeasonStart: validMonthDay(p.settings?.xmasSeasonStart)
+        ? p.settings.xmasSeasonStart
+        : defaults.xmasSeasonStart,
+      xmasSeasonEnd: validMonthDay(p.settings?.xmasSeasonEnd)
+        ? p.settings.xmasSeasonEnd
+        : defaults.xmasSeasonEnd,
       notifications: {
         ...defaults.notifications,
         ...p.settings?.notifications,
       },
       mini: { ...defaults.mini, ...p.settings?.mini, selectedBossTier },
     },
+    xmasDaily: normalizeXmasDaily(p.xmasDaily),
   };
 }
 function countdown(ms: number) {
@@ -565,6 +734,589 @@ function WeeklyBossTracker({
           <span style={{ width: `${Math.min(100, (count / 20) * 100)}%` }} />
         </div>
         <small>Resets in {countdown(untilWeeklyBossReset(now))}</small>
+      </div>
+    </section>
+  );
+}
+function XmasTaskCard({
+  title,
+  portrait,
+  region,
+  location,
+  reward,
+  state,
+  timerLabel,
+  timer,
+  sideNote,
+  actionLabel,
+  actionMarked = false,
+  actionDisabled = false,
+  onAction,
+  expanded,
+  onToggle,
+  children,
+}: {
+  title: string;
+  portrait?: string;
+  region: string;
+  location: string;
+  reward: React.ReactNode;
+  state: "available" | "cooldown" | "unknown";
+  timerLabel: string;
+  timer: string;
+  sideNote?: string;
+  actionLabel?: string;
+  actionMarked?: boolean;
+  actionDisabled?: boolean;
+  onAction?: () => void;
+  expanded: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <article className={`card xmas-task-card${expanded ? " group-card-expanded" : ""}`}>
+      <div className="card-main">
+        <span className={`status-dot ${state}`} />
+        <div className="card-text">
+          <div className="card-title">
+            {portrait && (
+              <img
+                className="boss-portrait xmas-chris-portrait"
+                src={portrait}
+                alt={title}
+                loading="lazy"
+              />
+            )}
+            <strong className="xmas-task-title">{title}</strong>
+            {state !== "available" && (
+              <span className={`pill ${state}`}>
+                {state === "cooldown" ? "COOLDOWN" : "LOCKED"}
+              </span>
+            )}
+            <button
+              type="button"
+              className="group-card-expand"
+              aria-expanded={expanded}
+              aria-label={expanded ? `Hide ${title} details` : `Show ${title} details`}
+              title={expanded ? "Hide details" : "Show details"}
+              onClick={onToggle}
+            >
+              {expanded ? "−" : "+"}
+            </button>
+          </div>
+          <div className="location">
+            <MapPin size={13} />
+            {region}
+            <span>·</span>
+            {location}
+          </div>
+          <div className="reward">
+            <span>REWARD</span>
+            {reward}
+          </div>
+        </div>
+        <div className="card-side">
+          <div className="timer-label">{timerLabel}</div>
+          <div className={`timer ${state}`}>{timer}</div>
+          {sideNote && <small>{sideNote}</small>}
+          {actionLabel && (
+            <button
+              type="button"
+              className={`done-btn${actionMarked ? " undo-btn" : ""}`}
+              disabled={actionDisabled}
+              onClick={onAction}
+            >
+              {actionMarked ? <Undo2 size={15} /> : <Check size={15} />}
+              {actionLabel}
+            </button>
+          )}
+        </div>
+      </div>
+      {expanded && (
+        <div className="group-card-expanded-details xmas-task-details">
+          {children}
+        </div>
+      )}
+    </article>
+  );
+}
+function XmasDailyPanel({
+  value,
+  now,
+  dailyReset,
+  pageLayout = false,
+  onChange,
+}: {
+  value: XmasDailyProgress;
+  now: number;
+  dailyReset: string;
+  pageLayout?: boolean;
+  onChange: (value: XmasDailyProgress) => void;
+}) {
+  const [expandedTasks, setExpandedTasks] = useState<Set<string>>(new Set());
+  const [guideSearch, setGuideSearch] = useState("");
+  const [pageSearch, setPageSearch] = useState("");
+  const [availableOnly, setAvailableOnly] = useState(false);
+  const [battleWins, setBattleWins] = useState(10);
+  const toggleExpandedTask = (task: string) =>
+    setExpandedTasks((current) => {
+      const next = new Set(current);
+      if (next.has(task)) next.delete(task);
+      else next.add(task);
+      return next;
+    });
+  const resetAt = currentDailyResetStart(now, dailyReset);
+  const attemptsToday = value.undergroundAttempts.filter(
+    (attempt) => attempt.at >= resetAt && attempt.at <= now,
+  );
+  const chrisRemaining = value.chrisDoneAt
+    ? Math.max(0, 23 * 3600000 - (now - value.chrisDoneAt))
+    : 0;
+  const shieonRemaining = value.shieonDoneAt
+    ? Math.max(0, 3 * 86400000 - (now - value.shieonDoneAt))
+    : 0;
+  const huntRemaining = value.hunt.acceptedAt
+    ? Math.max(0, 12 * 3600000 - (now - value.hunt.acceptedAt))
+    : 0;
+  const huntActive = !!value.hunt.acceptedAt && huntRemaining > 0;
+  const completedCount =
+    Number(chrisRemaining > 0) +
+    Number(attemptsToday.length >= 3) +
+    Number(value.hunt.found.length === xmasSpecies.length) +
+    Number(shieonRemaining > 0);
+  const availableCount =
+    Number(chrisRemaining === 0) +
+    Number(attemptsToday.length < 3) +
+    Number(!value.hunt.acceptedAt || huntRemaining === 0 || huntActive) +
+    Number(shieonRemaining === 0);
+  const update = (changes: Partial<XmasDailyProgress>) =>
+    onChange({ ...value, ...changes });
+  const startHunt = () =>
+    update({
+      hunt: {
+        challengeId: crypto.randomUUID(),
+        acceptedAt: now,
+        found: [],
+        hintCounts: {},
+        selectedClues: {},
+      },
+    });
+  const toggleFound = (name: string, found: boolean) => {
+    if (!huntActive || (found && value.hunt.found.includes(name))) return;
+    update({
+      hunt: {
+        ...value.hunt,
+        found: found
+          ? [...value.hunt.found, name]
+          : value.hunt.found.filter((item) => item !== name),
+      },
+    });
+  };
+  const shownChrisReward =
+    christmasChrisRewards[value.chrisRewardStage - 1];
+  const pageTasks = [
+    {
+      name: "Christmas Chris",
+      region: "Evergreen Island Village",
+      location: "Hideout opposite Evergreen Island Shore",
+      reward: `Christmas Tokens money Delibird ${shownChrisReward ?? ""}`,
+      available: chrisRemaining === 0,
+    },
+    {
+      name: "Battle Underground",
+      region: "Evergreen Island Crystal Cave",
+      location: "Underground Battle Porter",
+      reward: "Christmas Tokens trainers",
+      available: attemptsToday.length < 3,
+    },
+    {
+      name: "Pokémon Hunt (Trevor, Hide & Seek)",
+      region: "Evergreen Island Village",
+      location: "House 6",
+      reward: "Christmas Tokens shiny Pokémon",
+      available: true,
+    },
+    {
+      name: "Shieon Boss",
+      region: "Mistpeak Valley",
+      location: "Only house at the top of the mountain",
+      reward: "Event Coins",
+      available: shieonRemaining === 0,
+    },
+  ];
+  const matchesTask = (name: string) => {
+    if (!pageLayout) return true;
+    const task = pageTasks.find((item) => item.name === name);
+    if (!task) return false;
+    return (
+      (!availableOnly || task.available) &&
+      `${task.name} ${task.region} ${task.location} ${task.reward}`
+        .toLowerCase()
+        .includes(pageSearch.toLowerCase())
+    );
+  };
+  const visiblePageTaskCount = pageTasks.filter((task) =>
+    matchesTask(task.name),
+  ).length;
+  const visibleClues = xmasClues.filter(([clue, place]) =>
+    `${clue} ${place}`.toLowerCase().includes(guideSearch.toLowerCase()),
+  );
+  return (
+    <section
+      className={`xmas-daily${pageLayout ? " xmas-daily-page" : " dashboard-task-group"}`}
+    >
+      {pageLayout ? (
+        <div className="toolbar">
+          <div className="search">
+            <Search size={16} />
+            <input
+              value={pageSearch}
+              onChange={(event) => setPageSearch(event.target.value)}
+              placeholder="Search activities, places, rewards…"
+            />
+          </div>
+          <div className="filters">
+            <button
+              className={`filter ${availableOnly ? "selected" : ""}`}
+              onClick={() => setAvailableOnly((current) => !current)}
+            >
+              <Check size={14} /> Available
+            </button>
+            <button
+              className="wiki-btn toolbar-wiki-btn"
+              onClick={() => window.desktop?.open("https://wiki.pokemonrevolution.net/Evergreen_Island")}
+            >
+              Open wiki
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <header className="dashboard-task-heading xmas-heading">
+            <span className="dashboard-task-icon"><Sparkles size={16} /></span>
+            <span className="dashboard-task-heading-copy">
+              <strong>Xmas Daily</strong>
+              <small>
+                {completedCount}/4 complete · {availableCount} available now
+              </small>
+            </span>
+          </header>
+        </>
+      )}
+      {pageLayout && (
+        <div className="section-caption">
+          <span>
+            XMAS DAILY · {completedCount}/4 COMPLETE · {availableCount} AVAILABLE NOW
+          </span>
+          <span>{visiblePageTaskCount} TRACKED</span>
+        </div>
+      )}
+      <div className={pageLayout ? "activities-scroll xmas-activities-scroll" : ""}>
+        <div className="xmas-subtasks">
+          {pageLayout && visiblePageTaskCount === 0 && (
+            <div className="empty">No Xmas activities match these filters.</div>
+          )}
+          {matchesTask("Christmas Chris") && (
+            <XmasTaskCard
+              title="Christmas Chris"
+              portrait={photoAssets.bosses.christmaschris}
+              region="Evergreen Island Village"
+              location="Hideout opposite Evergreen Island Shore"
+              reward={
+                <>
+                  10 Christmas Tokens · ₽3,000-5,000 · +₽10,000 if Delibird appears · Next win #
+                  {value.chrisRewardStage}:{" "}
+                  {shownChrisReward ? (
+                    <span className="xmas-reward-item">
+                      <ItemIcon name={shownChrisReward} />
+                      {shownChrisReward}
+                    </span>
+                  ) : (
+                    "No further listed item"
+                  )}
+                </>
+              }
+              state={chrisRemaining > 0 ? "cooldown" : "available"}
+              timerLabel={chrisRemaining > 0 ? "AVAILABLE IN" : "STATUS"}
+              timer={chrisRemaining > 0 ? countdown(chrisRemaining) : "Available"}
+              actionLabel={
+                value.chrisDoneAt && chrisRemaining > 0
+                  ? "Undo victory"
+                  : "Mark victory"
+              }
+              actionMarked={!!value.chrisDoneAt && chrisRemaining > 0}
+              actionDisabled={
+                chrisRemaining > 0 && !(value.chrisDoneAt && chrisRemaining > 0)
+              }
+              onAction={() => {
+                if (value.chrisDoneAt && chrisRemaining > 0) {
+                  update({
+                    chrisDoneAt: undefined,
+                    chrisWins: Math.max(0, value.chrisWins - 1),
+                    chrisRewardStage:
+                      value.chrisLastRewardStage ?? Math.max(1, value.chrisRewardStage - 1),
+                    chrisLastRewardStage: undefined,
+                  });
+                  return;
+                }
+                update({
+                  chrisDoneAt: now,
+                  chrisWins: value.chrisWins + 1,
+                  chrisLastRewardStage: value.chrisRewardStage,
+                  chrisRewardStage: Math.min(
+                    christmasChrisRewards.length + 1,
+                    value.chrisRewardStage + 1,
+                  ),
+                });
+              }}
+              expanded={expandedTasks.has("chris")}
+              onToggle={() => toggleExpandedTask("chris")}
+            >
+              <p>Defeat Christmas Chris to start a 23-hour cooldown. The reward item changes with your total victory count.</p>
+              <div className="xmas-chris-cycle">
+                <div className="xmas-cycle-heading">
+                  <strong>Choose the next Chris battle</strong>
+                  <span>
+                    {Math.min(value.chrisRewardStage, christmasChrisRewards.length)}/24 · {value.chrisWins} wins
+                  </span>
+                </div>
+                <div className="cycle-days xmas-chris-days">
+                  {christmasChrisRewards.map((item, index) => {
+                    const stage = index + 1;
+                    const current = value.chrisRewardStage === stage;
+                    const completed = value.chrisWins >= stage;
+                    return (
+                      <button
+                        type="button"
+                        key={stage}
+                        className={current ? "current" : completed ? "complete" : ""}
+                        aria-label={`Select Chris battle ${stage}: ${item}`}
+                        aria-pressed={current}
+                        onClick={() => update({ chrisRewardStage: stage })}
+                      >
+                        {value.chrisRewardStage > stage ? "✓" : stage}
+                      </button>
+                    );
+                  })}
+                </div>
+                <small>Marking a victory starts the cooldown and advances to the next reward.</small>
+              </div>
+              <details className="xmas-rewards">
+                <summary>Expand the 24-win reward list ({value.chrisWins} recorded wins)</summary>
+                <ol>
+                  {christmasChrisRewards.map((reward, index) => (
+                    <li key={reward}>
+                      <span className="xmas-win-label">Win {index + 1}</span>
+                      <ItemIcon name={reward} />
+                      <span className="xmas-reward-name">{reward}</span>
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            </XmasTaskCard>
+          )}
+          {matchesTask("Battle Underground") && (
+            <XmasTaskCard
+              title="Battle Underground"
+              region="Evergreen Island Crystal Cave"
+              location="Underground Battle Porter · up to 10 consecutive trainers"
+              reward="1 Christmas Token per trainer defeated · +5 for winning all 10"
+              state={attemptsToday.length >= 3 ? "cooldown" : "available"}
+              timerLabel="DAILY RESET"
+              timer={countdown(untilReset(dailyReset) ?? 0)}
+              sideNote={`${attemptsToday.length}/3 attempts used`}
+              expanded={expandedTasks.has("underground")}
+              onToggle={() => toggleExpandedTask("underground")}
+            >
+              <p>Daily reset at {dailyReset} local time. Record up to three attempts each day.</p>
+              <div className="xmas-attempts">
+                <label>
+                  Trainers defeated
+                  <input
+                    type="number"
+                    min="0"
+                    max="10"
+                    value={battleWins}
+                    onChange={(event) =>
+                      setBattleWins(Math.max(0, Math.min(10, Number(event.target.value) || 0)))
+                    }
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={attemptsToday.length >= 3}
+                  onClick={() => {
+                    if (attemptsToday.length >= 3) return;
+                    update({
+                      undergroundAttempts: [
+                        ...value.undergroundAttempts,
+                        {
+                          id: crypto.randomUUID(),
+                          at: now,
+                          wins: battleWins,
+                        },
+                      ],
+                    });
+                  }}
+                >
+                  Record attempt
+                </button>
+                <span>Resets in {countdown(untilReset(dailyReset) ?? 0)}</span>
+              </div>
+              {attemptsToday.map((attempt, index) => (
+                <div className="xmas-attempt-row" key={attempt.id}>
+                  Attempt {index + 1}: {attempt.wins}/10 trainers · +
+                  {attempt.wins + (attempt.wins === 10 ? 5 : 0)} tokens
+                  <button
+                    type="button"
+                    aria-label={`Undo attempt ${index + 1}`}
+                    onClick={() =>
+                      update({
+                        undergroundAttempts: value.undergroundAttempts.filter(
+                          (item) => item.id !== attempt.id,
+                        ),
+                      })
+                    }
+                  >
+                    Undo
+                  </button>
+                </div>
+              ))}
+            </XmasTaskCard>
+          )}
+          {matchesTask("Pokémon Hunt (Trevor, Hide & Seek)") && (
+            <XmasTaskCard
+              title="Pokémon Hunt (Trevor, Hide & Seek)"
+              region="Evergreen Island Village"
+              location="House 6"
+              reward="5 Christmas Tokens per shiny Pokémon found · 20 total"
+              state="available"
+              timerLabel={huntActive ? "DEADLINE / COOLDOWN" : "CHALLENGE"}
+              timer={
+                value.hunt.acceptedAt
+                  ? countdown(huntRemaining)
+                  : "Not started"
+              }
+              sideNote={`${value.hunt.found.length}/4 found`}
+              actionLabel={huntActive ? "Challenge active" : "Accept challenge"}
+              actionDisabled={huntActive}
+              onAction={startHunt}
+              expanded={expandedTasks.has("hunt")}
+              onToggle={() => toggleExpandedTask("hunt")}
+            >
+              <p>
+                Accepting starts the 12-hour deadline and cooldown. Find all four shiny Pokémon before it expires; the next challenge becomes available at the same time the cooldown ends.
+              </p>
+              <div className="xmas-checklist">
+                {xmasSpecies.map((name) => (
+                  <label key={name}>
+                    <input
+                      type="checkbox"
+                      checked={value.hunt.found.includes(name)}
+                      disabled={!huntActive}
+                      onChange={(event) => toggleFound(name, event.target.checked)}
+                    />
+                    Shiny {name}
+                  </label>
+                ))}
+              </div>
+              <p className="xmas-hint-cost">First hint per Pokémon is free; each extra hint costs 3 Christmas Tokens.</p>
+              <div className="xmas-hint-list">
+                {xmasSpecies.map((name) => {
+                  const count = value.hunt.hintCounts[name] ?? 0;
+                  const selected = value.hunt.selectedClues[name] ?? "";
+                  const selectedPlace = xmasClues.find(([clue]) => clue === selected)?.[1];
+                  return (
+                    <div className="xmas-hint-row" key={name}>
+                      <strong>{name}</strong>
+                      <select
+                        aria-label={`${name} received clue`}
+                        value={selected}
+                        disabled={!huntActive}
+                        onChange={(event) =>
+                          update({
+                            hunt: {
+                              ...value.hunt,
+                              selectedClues: {
+                                ...value.hunt.selectedClues,
+                                [name]: event.target.value,
+                              },
+                            },
+                          })
+                        }
+                      >
+                        <option value="">Choose received clue</option>
+                        {xmasClues.map(([clue]) => (
+                          <option key={clue} value={clue}>{clue}</option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={!huntActive || !selected}
+                        onClick={() => {
+                          update({
+                            hunt: {
+                              ...value.hunt,
+                              hintCounts: {
+                                ...value.hunt.hintCounts,
+                                [name]: count + 1,
+                              },
+                            },
+                          });
+                        }}
+                      >
+                        {count === 0 ? "Use free hint" : "Get hint · 3 tokens"}
+                      </button>
+                      {selectedPlace && <small>{selectedPlace}</small>}
+                    </div>
+                  );
+                })}
+              </div>
+              <label className="xmas-guide-search">
+                Search clue guide
+                <input
+                  value={guideSearch}
+                  onChange={(event) => setGuideSearch(event.target.value)}
+                  placeholder="Search clue or location…"
+                />
+              </label>
+              <div className="xmas-guide-table-wrap">
+                <table className="xmas-guide-table">
+                  <thead><tr><th>Clue</th><th>Location</th></tr></thead>
+                  <tbody>
+                    {visibleClues.map(([clue, place]) => (
+                      <tr key={clue}><td>{clue}</td><td>{place}</td></tr>
+                    ))}
+                    {visibleClues.length === 0 && <tr><td colSpan={2}>No matching clues.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </XmasTaskCard>
+          )}
+          {matchesTask("Shieon Boss") && (
+            <ActivityCard
+              a={{
+                id: "xmas-shieon",
+                name: "Shieon Boss",
+                kind: "boss",
+                region: "Mistpeak Valley",
+                location: "Only house at the top of the mountain",
+                reward: "Event Coins",
+                wiki: "https://wiki.pokemonrevolution.net/Mistpeak_Valley",
+                requirement: "Defeat Guardian Kaguya at Mt. Crumpit Summit",
+                bossId: "shieon",
+                bossRewardSummary:
+                  "Event Coins; the wiki does not specify an amount.",
+              }}
+              state={shieonRemaining > 0 ? "cooldown" : "available"}
+              remaining={shieonRemaining}
+              doneAt={shieonRemaining > 0 ? value.shieonDoneAt : undefined}
+              onMark={() => update({ shieonDoneAt: now })}
+              onUnmark={() => update({ shieonDoneAt: undefined })}
+              onWiki={() => window.desktop?.open("https://wiki.pokemonrevolution.net/Mistpeak_Valley")}
+            />
+          )}
+        </div>
       </div>
     </section>
   );
@@ -1033,7 +1785,7 @@ function BugEncounters() {
   );
 }
 function ItemIcon({ name }: { name: string }) {
-  const key = name.replace(/\s*(?:x|\u00d7)\s*\d+$/i, "").trim();
+  const key = name.replace(/\s*(?:x|\u00d7)\s*\d+(?:-\d+)?$/i, "").trim();
   const tmMove = key
     .match(/^TM\s*(?::\s*|[-#]?\d*\s*[-:]?\s*)(.+?)(?:\s*\([^)]*\))?$/i)?.[1]
     ?.trim();
@@ -1183,7 +1935,9 @@ function ActivityCard({
         <span className={`status-dot ${state}`} />
         <div className="card-text">
           <div className="card-title">
-            {boss && <BossPortrait boss={boss} />}
+            {a.bossId && (
+              <BossPortrait boss={boss} bossId={a.bossId} name={a.name} />
+            )}
             <button onClick={onWiki}>
               {a.name} <span>↗</span>
             </button>
@@ -1297,10 +2051,22 @@ function ActivityCard({
               </div>
             </details>
           )}
-          {boss && (
+          {a.bossId && (
             <>
-              <BossStrategyDetails bossId={boss.id} expanded={expanded} />
-              <BossRewardDetails boss={boss} expanded={expanded} />
+              <BossStrategyDetails
+                bossId={boss?.id ?? a.bossId}
+                expanded={expanded}
+              />
+              {boss ? (
+                <BossRewardDetails boss={boss} expanded={expanded} />
+              ) : a.bossRewardSummary ? (
+                <details className="drop-info boss-drop-info">
+                  <summary>All rewards by difficulty</summary>
+                  <div className="drop-copy">
+                    <p className="boss-reward-note">{a.bossRewardSummary}</p>
+                  </div>
+                </details>
+              ) : null}
             </>
           )}
         </div>
@@ -1438,16 +2204,26 @@ function formatBossMoney(money: object) {
     ? "Not listed"
     : `${minimum.toLocaleString()}–${maximum?.toLocaleString() ?? "not listed"}`;
 }
-function BossPortrait({ boss }: { boss: (typeof bossData)[number] }) {
-  const src = photoAssets.bosses[boss.id] || photoAssets.bosses[boss.name];
+function BossPortrait({
+  boss,
+  bossId,
+  name,
+}: {
+  boss?: (typeof bossData)[number];
+  bossId?: string;
+  name?: string;
+}) {
+  const id = boss?.id ?? bossId ?? "";
+  const bossName = boss?.name ?? name ?? id ?? "Boss";
+  const src = photoAssets.bosses[id] || photoAssets.bosses[bossName];
   return src ? (
-    <img className="boss-portrait" src={src} alt={boss.name} loading="lazy" />
+    <img className="boss-portrait" src={src} alt={bossName} loading="lazy" />
   ) : (
     <span
       className="boss-photo-missing"
       role="img"
-      aria-label={`Photo missing for ${boss.name}`}
-      title={`Photo missing for ${boss.name}`}
+      aria-label={`Photo missing for ${bossName}`}
+      title={`Photo missing for ${bossName}`}
     >
       <ImageOff size={16} />
       <small>Photo missing</small>
@@ -1770,6 +2546,52 @@ function BackgroundPanel({ image, onSelect, onClear }: any) {
     </section>
   );
 }
+function AnnualDateInput({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [monthText, dayText] = value.split("-");
+  const month = Number(monthText) || 12;
+  const day = Number(dayText) || 1;
+  const daysInMonth = new Date(Date.UTC(2000, month, 0)).getUTCDate();
+  const months = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+  ];
+  return (
+    <div className="xmas-date-input">
+      <label>
+        Month
+        <select
+          value={month}
+          onChange={(event) => {
+            const nextMonth = Number(event.target.value);
+            const nextDay = Math.min(day, new Date(Date.UTC(2000, nextMonth, 0)).getUTCDate());
+            onChange(`${String(nextMonth).padStart(2, "0")}-${String(nextDay).padStart(2, "0")}`);
+          }}
+        >
+          {months.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}
+        </select>
+      </label>
+      <label>
+        Day
+        <select
+          value={Math.min(day, daysInMonth)}
+          onChange={(event) =>
+            onChange(`${String(month).padStart(2, "0")}-${String(Number(event.target.value)).padStart(2, "0")}`)
+          }
+        >
+          {Array.from({ length: daysInMonth }, (_, index) => (
+            <option key={index + 1} value={index + 1}>{index + 1}</option>
+          ))}
+        </select>
+      </label>
+    </div>
+  );
+}
 function SettingsPanel({
   progress,
   update,
@@ -1801,8 +2623,12 @@ function SettingsPanel({
           </label>
           <label>
             Game daily reset
-            <input type="text" value="00:00 GMT+0" readOnly />
-            <small>Used by Bug Contest, Celadon Daily, and News Press.</small>
+            <input
+              type="time"
+              value={s.dailyReset}
+              onChange={(e) => update("dailyReset", e.target.value)}
+            />
+            <small>Local-time reset used for the Battle Underground daily attempts.</small>
           </label>
           <label>
             Theme
@@ -1844,6 +2670,27 @@ function SettingsPanel({
               }}
             />
           </label>
+        </section>
+        <section className="setting-card">
+          <h3>Xmas Daily event dates</h3>
+          <p>
+            The Xmas Daily group is shown only during this annual date range.
+            Existing progress and cooldown timestamps are kept when the event is hidden.
+          </p>
+          <div className="xmas-date-setting">
+            <span>Event starts</span>
+            <AnnualDateInput
+              value={s.xmasSeasonStart}
+              onChange={(value) => update("xmasSeasonStart", value)}
+            />
+          </div>
+          <div className="xmas-date-setting">
+            <span>Event ends (inclusive)</span>
+            <AnnualDateInput
+              value={s.xmasSeasonEnd}
+              onChange={(value) => update("xmasSeasonEnd", value)}
+            />
+          </div>
         </section>
         <section className="setting-card">
           <h3>Notifications</h3>
@@ -2021,6 +2868,11 @@ function App() {
     [expandedMiniTaskId, setExpandedMiniTaskId] = useState<string | null>(null),
     [sidebarOrderPreview, setSidebarOrderPreview] = useState<string[] | null>(null),
     [showResetConfirm, setShowResetConfirm] = useState(false);
+  const xmasSeasonActive = isXmasSeason(
+    now,
+    progress.settings.xmasSeasonStart,
+    progress.settings.xmasSeasonEnd,
+  );
   useEffect(() => {
     (async () => {
       try {
@@ -2137,6 +2989,14 @@ function App() {
   useEffect(() => {
     if (loaded && isCustomGroupPage && !activeCustomGroup) setPage("dashboard");
   }, [loaded, isCustomGroupPage, activeCustomGroup]);
+  useEffect(() => {
+    if (
+      loaded &&
+      page === "xmas" &&
+      (!xmasSeasonActive || progress.settings.xmasDailyVisible === false)
+    )
+      setPage("dashboard");
+  }, [loaded, page, xmasSeasonActive, progress.settings.xmasDailyVisible]);
   const readyNow = activities.filter(canDoNow);
   const availabilityTasks = activities.filter(
     (a) =>
@@ -2686,6 +3546,8 @@ function App() {
   const visibleSidebarEntries = sidebarOrder.filter((key) => {
     if (key.startsWith("kind:"))
       return progress.settings.sidebarDailies[key.slice(5) as Kind] !== false;
+    if (key === "xmas")
+      return xmasSeasonActive && progress.settings.xmasDailyVisible !== false;
     if (key.startsWith("group:"))
       return customGroups.some((group) => groupEntryKey(group.id) === key);
     return false;
@@ -3167,7 +4029,9 @@ function App() {
           );
         })}
         {visibleDailies.length === 0 &&
-          !visibleSidebarEntries.some((entry) => entry.startsWith("group:")) && (
+          !visibleSidebarEntries.some(
+            (entry) => entry.startsWith("group:") || entry === "xmas",
+          ) && (
           <div className="sidebar-empty">All dailies are hidden.</div>
           )}
         <button
@@ -3215,7 +4079,8 @@ function App() {
                         (item) => groupEntryKey(item.id) === entry,
                       )
                     : null;
-                  if (!kind && !group) return null;
+                  const isXmas = entry === "xmas";
+                  if (!kind && !group && !isXmas) return null;
                   return (
                     <div
                       key={entry}
@@ -3238,6 +4103,19 @@ function App() {
                             onChange={(e) =>
                               setDailyVisible(kind, e.target.checked)
                             }
+                          />
+                        </label>
+                      ) : isXmas ? (
+                        <label className="switch-row">
+                          <span>{labels.xmas}</span>
+                          <input
+                            type="checkbox"
+                            checked={progress.settings.xmasDailyVisible !== false}
+                            onChange={(e) => {
+                              updateSetting("xmasDailyVisible", e.target.checked);
+                              if (!e.target.checked && page === "xmas")
+                                setPage("dashboard");
+                            }}
                           />
                         </label>
                       ) : (
@@ -3473,6 +4351,16 @@ function App() {
               exportData={exportData}
               importData={importData}
             />
+          ) : page === "xmas" ? (
+            <XmasDailyPanel
+              value={progress.xmasDaily}
+              now={now}
+              dailyReset={progress.settings.dailyReset}
+              pageLayout
+              onChange={(xmasDaily) =>
+                setProgress((p) => ({ ...p, xmasDaily }))
+              }
+            />
           ) : (
             <>
               <div className="toolbar">
@@ -3576,7 +4464,19 @@ function App() {
               {page === "digging" && <DiggingInfo />}
               <div className="activities-scroll">
                 {page === "dashboard" || activeCustomGroup ? (
-                  dashboardSections
+                  <>
+                    {page === "dashboard" && xmasSeasonActive && (
+                      <XmasDailyPanel
+                        value={progress.xmasDaily}
+                        now={now}
+                        dailyReset={progress.settings.dailyReset}
+                        onChange={(xmasDaily) =>
+                          setProgress((p) => ({ ...p, xmasDaily }))
+                        }
+                      />
+                    )}
+                    {dashboardSections}
+                  </>
                 ) : page === "digging" || page === "pokestops" ? (
                   [...new Set(list.map((a) => a.region))].map((region) => {
                     const group = list.filter((a) => a.region === region);
