@@ -13,8 +13,6 @@ export type XmasDailyProgress={
     challengeId?:string;
     acceptedAt?:number;
     found:string[];
-    hintCounts:Record<string,number>;
-    selectedClues:Record<string,string>;
   };
   shieonDoneAt?:number;
   guardianKaguyaDefeated:boolean;

@@ -378,8 +378,6 @@ const blankXmasDaily: XmasDailyProgress = {
   undergroundAttempts: [],
   hunt: {
     found: [],
-    hintCounts: {},
-    selectedClues: {},
   },
   guardianKaguyaDefeated: false,
 };
@@ -409,11 +407,55 @@ const xmasSpecies = ["Eevee", "Litwick", "Pikachu", "Riolu"] as const;
 const xmasClues = [
   ["An Area with 3 Long Bridges", "Evergreen Valley"],
   ["An Area with a Bridge and a Hole with a Ladder", "Crystal Cave"],
-  ["An Area with LOTS of Waterfalls", "Pozen Cave"],
   ["An Area that is cold with A Waterfall you can swim at", "Frozen Path"],
   ["An Area Around Houses and Shops", "Evergreen Village"],
   ["An Area with a Boat and People coming and going", "Evergreen Shore"],
 ] as const;
+const xmasLocationDetails: Record<
+  string,
+  { description: string; image: string }[]
+> = {
+  "Evergreen Village": [
+    { description: "Very top left corner of the village.", image: "village-01.png" },
+    { description: "The one with Sealeo on a waterfall (above the Evergreen Island Crystal Cave entrance/Digway).", image: "village-02.png" },
+    { description: "Near, right side, or east of Christmas Chris's house.", image: "village-03.png" },
+    { description: "In front of the Evergreen Island Frozen Cave entrance.", image: "village-04.png" },
+  ],
+  "Crystal Cave": [
+    { description: "Middle of the cave, near the left-side bridge.", image: "crystal-cave-01.png" },
+    { description: "Near the Evergreen Island Underground entrance.", image: "crystal-cave-02.png" },
+  ],
+  "Frozen Cave": [
+    { description: "In front of Gingery Jones.", image: "frozen-cave-01.png" },
+    { description: "On the right path, by the giant icicle on the left.", image: "frozen-cave-02.png" },
+    { description: "From the entrance, take the left path and go behind the giant icicle.", image: "frozen-cave-03.png" },
+    { description: "Behind the waterfall, in front of the Frozen Cave excavation entrance (second entrance).", image: "frozen-cave-04.png" },
+  ],
+  "Frozen Path": [
+    { description: "Behind the first giant icicle of Frozen Path.", image: "frozen-path-01.png" },
+    { description: "By the last giant icicle of Frozen Path, behind the Evergreen Island Frozen Cave excavation entrance (second entrance).", image: "frozen-path-02.png" },
+  ],
+  "Evergreen Valley": [
+    { description: "North/up, in the middle of the valley.", image: "valley-01.png" },
+    { description: "In front of the Evergreen Island Frozen Path entrance.", image: "valley-02.png" },
+    { description: "Below the bridge to the Evergreen Island Frozen Path entrance.", image: "valley-03.png" },
+  ],
+  "Evergreen Shore": [
+    { description: "Behind either the first tree on the left or the tree on the right.", image: "shore-01.png" },
+  ],
+};
+const xmasGuideRows = [
+  ...xmasClues.map(([clue, area]) => ({
+    clue,
+    area,
+    locations: xmasLocationDetails[area] ?? [],
+  })),
+  {
+    clue: "Additional area",
+    area: "Evergreen Island Frozen Cave",
+    locations: xmasLocationDetails["Frozen Cave"],
+  },
+];
 const christmasChrisRewards = [
   "Rare Candy x1-3",
   "Revival Herb x10",
@@ -471,8 +513,6 @@ function normalizeXmasDaily(saved: unknown): XmasDailyProgress {
       hunt: {
         ...blankXmasDaily.hunt,
         found: [],
-        hintCounts: {},
-        selectedClues: {},
       },
     };
   const value = saved as Partial<XmasDailyProgress>;
@@ -494,21 +534,6 @@ function normalizeXmasDaily(saved: unknown): XmasDailyProgress {
         .map(({ id, at, wins }) => ({ id, at, wins }))
     : [];
   const hunt = value.hunt && typeof value.hunt === "object" ? value.hunt : blankXmasDaily.hunt;
-  const hintCounts = Object.fromEntries(
-    Object.entries(hunt.hintCounts ?? {}).filter(
-      ([name, count]) =>
-        xmasSpecies.includes(name as (typeof xmasSpecies)[number]) &&
-        Number.isInteger(count) &&
-        Number(count) >= 0,
-    ),
-  ) as Record<string, number>;
-  const selectedClues = Object.fromEntries(
-    Object.entries(hunt.selectedClues ?? {}).filter(
-      ([name, clue]) =>
-        xmasSpecies.includes(name as (typeof xmasSpecies)[number]) &&
-        xmasClues.some(([description]) => description === clue),
-    ),
-  ) as Record<string, string>;
   const chrisRewardStage =
     Number.isInteger(value.chrisRewardStage) &&
     Number(value.chrisRewardStage) >= 1 &&
@@ -535,8 +560,6 @@ function normalizeXmasDaily(saved: unknown): XmasDailyProgress {
             xmasSpecies.includes(name as (typeof xmasSpecies)[number]),
           ))]
         : [],
-      hintCounts,
-      selectedClues,
     },
     shieonDoneAt: Number.isFinite(value.shieonDoneAt) ? value.shieonDoneAt : undefined,
     guardianKaguyaDefeated: value.guardianKaguyaDefeated === true,
@@ -854,7 +877,6 @@ function XmasDailyPanel({
   onChange: (value: XmasDailyProgress) => void;
 }) {
   const [expandedTasks, setExpandedTasks] = useState<Set<string>>(new Set());
-  const [guideSearch, setGuideSearch] = useState("");
   const [pageSearch, setPageSearch] = useState("");
   const [availableOnly, setAvailableOnly] = useState(false);
   const [battleWins, setBattleWins] = useState(10);
@@ -897,8 +919,6 @@ function XmasDailyPanel({
         challengeId: crypto.randomUUID(),
         acceptedAt: now,
         found: [],
-        hintCounts: {},
-        selectedClues: {},
       },
     });
   const toggleFound = (name: string, found: boolean) => {
@@ -958,9 +978,6 @@ function XmasDailyPanel({
   const visiblePageTaskCount = pageTasks.filter((task) =>
     matchesTask(task.name),
   ).length;
-  const visibleClues = xmasClues.filter(([clue, place]) =>
-    `${clue} ${place}`.toLowerCase().includes(guideSearch.toLowerCase()),
-  );
   return (
     <section
       className={`xmas-daily${pageLayout ? " xmas-daily-page" : " dashboard-task-group"}`}
@@ -1204,92 +1221,91 @@ function XmasDailyPanel({
               expanded={expandedTasks.has("hunt")}
               onToggle={() => toggleExpandedTask("hunt")}
             >
-              <p>
-                Accepting starts the 12-hour deadline and cooldown. Find all four shiny Pokémon before it expires; the next challenge becomes available at the same time the cooldown ends.
-              </p>
-              <div className="xmas-checklist">
-                {xmasSpecies.map((name) => (
-                  <label key={name}>
-                    <input
-                      type="checkbox"
-                      checked={value.hunt.found.includes(name)}
-                      disabled={!huntActive}
-                      onChange={(event) => toggleFound(name, event.target.checked)}
-                    />
-                    Shiny {name}
-                  </label>
-                ))}
-              </div>
-              <p className="xmas-hint-cost">First hint per Pokémon is free; each extra hint costs 3 Christmas Tokens.</p>
-              <div className="xmas-hint-list">
-                {xmasSpecies.map((name) => {
-                  const count = value.hunt.hintCounts[name] ?? 0;
-                  const selected = value.hunt.selectedClues[name] ?? "";
-                  const selectedPlace = xmasClues.find(([clue]) => clue === selected)?.[1];
-                  return (
-                    <div className="xmas-hint-row" key={name}>
-                      <strong>{name}</strong>
-                      <select
-                        aria-label={`${name} received clue`}
-                        value={selected}
-                        disabled={!huntActive}
-                        onChange={(event) =>
-                          update({
-                            hunt: {
-                              ...value.hunt,
-                              selectedClues: {
-                                ...value.hunt.selectedClues,
-                                [name]: event.target.value,
-                              },
-                            },
-                          })
-                        }
-                      >
-                        <option value="">Choose received clue</option>
-                        {xmasClues.map(([clue]) => (
-                          <option key={clue} value={clue}>{clue}</option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        disabled={!huntActive || !selected}
-                        onClick={() => {
-                          update({
-                            hunt: {
-                              ...value.hunt,
-                              hintCounts: {
-                                ...value.hunt.hintCounts,
-                                [name]: count + 1,
-                              },
-                            },
-                          });
-                        }}
-                      >
-                        {count === 0 ? "Use free hint" : "Get hint · 3 tokens"}
-                      </button>
-                      {selectedPlace && <small>{selectedPlace}</small>}
+              <div className="xmas-hunt-details">
+                <div className="xmas-hunt-intro">
+                  <strong>How the challenge works</strong>
+                  <p>
+                    Accept to start the 12-hour deadline and cooldown. Find all four shiny Pokémon before it expires; the next challenge becomes available when the cooldown ends.
+                  </p>
+                </div>
+                <section className="xmas-hunt-panel" aria-label="Shiny Pokémon checklist">
+                  <div className="xmas-hunt-panel-heading">
+                    <div>
+                      <strong>Shiny checklist</strong>
+                      <small>Tick each Pokémon when you find it.</small>
                     </div>
-                  );
-                })}
-              </div>
-              <label className="xmas-guide-search">
-                Search clue guide
-                <input
-                  value={guideSearch}
-                  onChange={(event) => setGuideSearch(event.target.value)}
-                  placeholder="Search clue or location…"
-                />
-              </label>
-              <div className="xmas-guide-table-wrap">
-                <table className="xmas-guide-table">
-                  <thead><tr><th>Clue</th><th>Location</th></tr></thead>
-                  <tbody>
-                    {visibleClues.map(([clue, place]) => (
-                      <tr key={clue}><td>{clue}</td><td>{place}</td></tr>
-                    ))}
-                    {visibleClues.length === 0 && <tr><td colSpan={2}>No matching clues.</td></tr>}
-                  </tbody>
-                </table>
+                    <span>{value.hunt.found.length} / {xmasSpecies.length}</span>
+                  </div>
+                  <div
+                    className="xmas-hunt-progress"
+                    role="progressbar"
+                    aria-label="Hunt progress"
+                    aria-valuemin={0}
+                    aria-valuemax={xmasSpecies.length}
+                    aria-valuenow={value.hunt.found.length}
+                  >
+                    <span style={{ width: `${(value.hunt.found.length / xmasSpecies.length) * 100}%` }} />
+                  </div>
+                  <div className="xmas-hunt-checklist">
+                    {xmasSpecies.map((name) => {
+                      const found = value.hunt.found.includes(name);
+                      return (
+                        <label className={found ? "found" : ""} key={name}>
+                          <input
+                            type="checkbox"
+                            checked={found}
+                            disabled={!huntActive}
+                            onChange={(event) => toggleFound(name, event.target.checked)}
+                          />
+                          <span>Shiny {name}</span>
+                          <small>{found ? "Found" : "Not found"}</small>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </section>
+                <section className="xmas-hunt-panel xmas-hunt-guide" aria-label="Clue and location guide">
+                  <div className="xmas-hunt-panel-heading">
+                    <div>
+                      <strong>Clue &amp; location guide</strong>
+                      <small>Match each clue to its area and numbered spots.</small>
+                    </div>
+                    <span>{xmasClues.length} clues</span>
+                  </div>
+                  <div className="xmas-guide-table-wrap">
+                    <table className="xmas-guide-table">
+                      <thead><tr><th>Clue</th><th>Location</th></tr></thead>
+                      <tbody>
+                        {xmasGuideRows.map(({ clue, area, locations }) => (
+                          <tr key={`${clue}-${area}`}>
+                            <td>{clue}</td>
+                            <td>
+                              <div className="xmas-guide-area">
+                                <strong>{area}</strong>
+                                {locations.length > 0 && (
+                                  <div className="xmas-guide-locations">
+                                    {locations.map(({ description, image }, index) => (
+                                      <figure className="xmas-guide-location" key={image}>
+                                        <img
+                                          src={`./images/xmas-hunt/${image}`}
+                                          alt={`${area}, location ${index + 1}`}
+                                          loading="lazy"
+                                        />
+                                        <figcaption>
+                                          <strong>Location #{index + 1}:</strong> {description}
+                                        </figcaption>
+                                      </figure>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
               </div>
             </XmasTaskCard>
           )}
